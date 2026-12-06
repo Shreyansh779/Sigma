@@ -1,6 +1,7 @@
 #import "Core/SGCore.h"
 #import "Core/SGRebind.h"
 #import "SGConnectDNS.h"
+#import "Shared/Player/PlayerState.h"
 #import <errno.h>
 #import <arpa/inet.h>
 #import <netinet/in.h>
@@ -33,12 +34,20 @@ static dispatch_queue_t sg_bridgeQueue;
 @implementation SGBridgeRound
 @end
 
-@interface SGConnectTargetBrowser : NSObject <NSNetServiceBrowserDelegate, NSNetServiceDelegate>
+// Bonjour runs only while it can matter (Retrine's battery gate): in the foreground, or in the background while
+// something plays (a Connect speaker being driven). A backgrounded, idle Spotify browses nothing. A failed browse
+// starts again after kBrowseRetry, doubling up to kLastBrowseRetry.
+static const NSTimeInterval kBrowseRetry = 3, kLastBrowseRetry = 60;
+
+@interface SGConnectTargetBrowser : NSObject <NSNetServiceBrowserDelegate, NSNetServiceDelegate, SGPlayerStateObserver>
 @property (nonatomic, strong) NSNetServiceBrowser *browser;
 @property (nonatomic, strong) NSMutableArray<NSNetService *> *services;
 @property (nonatomic, strong) NSMutableSet<NSNetService *> *resolving;
 @property (nonatomic, strong) NSMutableSet<NSNetService *> *retryScheduled;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *retryAttempts;
+@property (nonatomic) BOOL foreground;
+@property (nonatomic) NSTimeInterval browseDelay;
+@property (nonatomic, strong) NSTimer *browseRetry;
 - (void)start;
 @end
 
@@ -150,9 +159,60 @@ static BOOL isMulticastDNS(const struct sockaddr *address, socklen_t length) {
     self.resolving = [NSMutableSet set];
     self.retryScheduled = [NSMutableSet set];
     self.retryAttempts = [NSMutableDictionary dictionary];
+    self.foreground = UIApplication.sharedApplication.applicationState != UIApplicationStateBackground;
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserver:self selector:@selector(background) name:UIApplicationDidEnterBackgroundNotification object:nil];
+    [center addObserver:self selector:@selector(foregrounded) name:UIApplicationWillEnterForegroundNotification object:nil];
+    SGAddPlayerStateObserver(self);
+    [self update];
+}
+
+- (void)background { self.foreground = NO; [self update]; }
+- (void)foregrounded {
+    self.foreground = YES;
+    self.browseDelay = 0;
+    [self.browseRetry invalidate];
+    self.browseRetry = nil;
+    [self update];
+}
+- (void)playerStateDidChange:(SPTPlayerState *)state { [self update]; }
+
+- (BOOL)needed {
+    SPTPlayerState *state = SGPlayerState();
+    return self.foreground || (state && !state.isPaused);
+}
+
+- (void)update {
+    if (![self needed]) {
+        if (self.browser || self.browseRetry) SGLog(@"Connect discovery: idle in the background, Bonjour stopped");
+        self.browseDelay = 0;
+        [self stopBrowsing];
+        return;
+    }
+    if (!self.browser && !self.browseRetry) [self browse];
+}
+
+- (void)browse {
     self.browser = [NSNetServiceBrowser new];
     self.browser.delegate = self;
     [self.browser searchForServicesOfType:@"_spotify-connect._tcp." inDomain:@"local."];
+}
+
+- (void)stopBrowsing {
+    [self.browseRetry invalidate];
+    self.browseRetry = nil;
+    self.browser.delegate = nil;
+    [self.browser stop];
+    self.browser = nil;
+    for (NSNetService *service in self.services) {
+        service.delegate = nil;
+        [service stop];
+    }
+    @synchronized (sg_discoveryLock) { [sg_bonjourTargets removeAllObjects]; }
+    [self.services removeAllObjects];
+    [self.resolving removeAllObjects];
+    [self.retryScheduled removeAllObjects];
+    [self.retryAttempts removeAllObjects];
 }
 
 - (void)retryResolve:(NSNetService *)service {
@@ -172,6 +232,8 @@ static BOOL isMulticastDNS(const struct sockaddr *address, socklen_t length) {
 }
 
 - (void)netServiceBrowser:(NSNetServiceBrowser *)browser didFindService:(NSNetService *)service moreComing:(BOOL)moreComing {
+    if (browser != self.browser) return;
+    self.browseDelay = 0;
     if ([self.services containsObject:service]) return;
     [self.resolving addObject:service];
     service.delegate = self;
@@ -194,19 +256,18 @@ static BOOL isMulticastDNS(const struct sockaddr *address, socklen_t length) {
 }
 
 - (void)netServiceBrowser:(NSNetServiceBrowser *)browser didNotSearch:(NSDictionary<NSString *,NSNumber *> *)errorDict {
-    SGLog(@"Connect discovery: Bonjour search failed (%@)", errorDict);
-    [browser stop];
-    @synchronized (sg_discoveryLock) { [sg_bonjourTargets removeAllObjects]; }
-    [self.services removeAllObjects];
-    [self.resolving removeAllObjects];
-    [self.retryScheduled removeAllObjects];
-    [self.retryAttempts removeAllObjects];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        if (self.browser != browser) return;
-        self.browser = [NSNetServiceBrowser new];
-        self.browser.delegate = self;
-        [self.browser searchForServicesOfType:@"_spotify-connect._tcp." inDomain:@"local."];
-    });
+    if (browser != self.browser) return;
+    [self stopBrowsing];
+    if (![self needed]) return;
+    BOOL capped = self.browseDelay >= kLastBrowseRetry;
+    self.browseDelay = self.browseDelay > 0 ? MIN(self.browseDelay * 2, kLastBrowseRetry) : kBrowseRetry;
+    if (!capped) SGLog(@"Connect discovery: Bonjour search failed (%@), again in %.0f s", errorDict, self.browseDelay);
+    __weak SGConnectTargetBrowser *weakSelf = self;
+    self.browseRetry = [NSTimer scheduledTimerWithTimeInterval:self.browseDelay repeats:NO block:^(NSTimer *timer) {
+        SGConnectTargetBrowser *strong = weakSelf;
+        strong.browseRetry = nil;
+        [strong update];
+    }];
 }
 
 - (void)netServiceDidResolveAddress:(NSNetService *)service {
