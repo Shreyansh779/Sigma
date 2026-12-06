@@ -762,10 +762,17 @@ static void styleNowPlayingBar(UIViewController *container) {
 // Spotify's save button flag, forced off while the redesign's own "Hide the like button" switch is on. The native
 // look's save button row writes the same flag under its own key, so the redesign keeps its switch on its own key.
 %ctor {
-    SGFlagForcer hidesLike = ^id(NSString *key) {
-        return SGRedesignedUIStored() && SGHidden(SGRKeyBarHideLike) && [key isEqualToString:@"ios-feature-nowplayingbar.add_button"] ? @NO : nil;
+    // The running app follows the switches as they were at launch (and compares the key first: this runs for
+    // every flag Spotify reads); the settings row's lock follows them as stored.
+    static NSString *const kFlag = @"ios-feature-nowplayingbar.add_button";
+    BOOL hiddenAtLaunch = SGRedesignedUI() && SGHidden(SGRKeyBarHideLike);
+    SGFlagForcer atLaunch = ^id(NSString *key) {
+        return hiddenAtLaunch && [key isEqualToString:kFlag] ? @NO : nil;
     };
-    SGRegisterFlagForcer(YES, hidesLike, hidesLike);
+    SGFlagForcer locked = ^id(NSString *key) {
+        return [key isEqualToString:kFlag] && SGRedesignedUIStored() && SGHidden(SGRKeyBarHideLike) ? @NO : nil;
+    };
+    SGRegisterFlagForcer(YES, atLaunch, locked);
 }
 
 %ctor {

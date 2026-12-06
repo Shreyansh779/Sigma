@@ -54,6 +54,12 @@ static BOOL truthy(id value) {
     return [value respondsToSelector:@selector(boolValue)] && [value boolValue];
 }
 
+// A reply's status code, 0 for one that is missing or not a number (a JSON null threw on integerValue).
+static NSInteger statusOf(id message) {
+    id status = dig(message, @"header/status_code");
+    return [status respondsToSelector:@selector(integerValue)] ? [status integerValue] : 0;
+}
+
 static NSInteger msOf(id seconds) {
     return [seconds respondsToSelector:@selector(doubleValue)] ? (NSInteger)llround([seconds doubleValue] * 1000) : 0;
 }
@@ -290,7 +296,7 @@ static void ask(NSString *trackID, NSDictionary<NSString *, NSString *> *match, 
         } mutableCopy];
         [query addEntriesFromDictionary:match];
         call(@"macro.subtitles.get", query, ^(NSDictionary *message) {
-            NSInteger status = [dig(message, @"header/status_code") integerValue];
+            NSInteger status = statusOf(message);
             if (status == 401 && renewToken) {
                 SGLog(@"musixmatch: token no longer accepted (hint %@), asking for a new one", dig(message, @"header/hint"));
                 [NSUserDefaults.standardUserDefaults removeObjectForKey:kTokenKey];
@@ -387,7 +393,7 @@ static void translationPage(NSString *token, NSString *commontrack, NSString *co
         @"comment_format": @"text", @"part": @"user", @"translation_fields_set": @"minimal",
         @"page": @(page).stringValue, @"page_size": @(kTranslationPage).stringValue,
     }, ^(NSDictionary *message) {
-        NSInteger status = [dig(message, @"header/status_code") integerValue];
+        NSInteger status = statusOf(message);
         if (status != 200) {
             done(status);
             return;
@@ -456,7 +462,7 @@ static void askTranslations(NSString *trackID, NSString *language, BOOL renewTok
         NSMutableDictionary<NSString *, NSString *> *query = [match mutableCopy];
         query[@"usertoken"] = token;
         call(@"matcher.track.get", query, ^(NSDictionary *message) {
-            NSInteger status = [dig(message, @"header/status_code") integerValue];
+            NSInteger status = statusOf(message);
             noteCommontrack(trackID, dig(message, @"body/track/commontrack_id"));
             NSString *commontrack = status == 200 ? sg_commontracks[trackID] : nil;
             if (commontrack) translate(commontrack);
