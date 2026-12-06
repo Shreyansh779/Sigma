@@ -8,6 +8,12 @@
 #import <UIKit/UIKit.h>
 #import "Shared/Lyrics/Lyrics.h"
 
+// A number out of a source's JSON, 0 when it is missing or not a number: `"duration": null` decodes to
+// NSNull, which answers no doubleValue and would crash.
+static inline double SGLyricsNumber(id value) {
+    return [value isKindOfClass:NSNumber.class] || [value isKindOfClass:NSString.class] ? [value doubleValue] : 0;
+}
+
 // The sources in the order they are asked, as their keys. Unset means the order below, so a source
 // added in a later version joins the end of everyone's list instead of shuffling it.
 #define SGKeyLyricsProviders @"spotifyglass.lyricsProviders"

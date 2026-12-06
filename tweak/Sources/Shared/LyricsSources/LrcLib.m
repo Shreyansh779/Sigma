@@ -85,7 +85,7 @@ SGLyricsResult *SGLyricsLRCResult(NSString *lrc) {
 static SGLyricsResult *resultFrom(NSDictionary *record) {
     if (![record isKindOfClass:NSDictionary.class]) return nil;
     SGLyricsResult *result = [SGLyricsResult new];
-    result.instrumental = [record[@"instrumental"] boolValue];
+    result.instrumental = SGLyricsNumber(record[@"instrumental"]) != 0;
     if (result.instrumental) return result;
     // A record someone has timed by the word carries a Lyricsfile (Lyricsfile.m); its word timing beats
     // the LRC's line timing, so it is read first. One with no word timed line reads as nil and falls through.
@@ -121,8 +121,8 @@ static BOOL betterRecord(NSDictionary *record, NSDictionary *best, NSInteger sec
     BOOL wasSynced = [best[@"syncedLyrics"] isKindOfClass:NSString.class] && [best[@"syncedLyrics"] length];
     if (synced != wasSynced) return synced;
     if (seconds > 0) {
-        NSInteger off = labs((NSInteger)[record[@"duration"] doubleValue] - seconds);
-        NSInteger wasOff = labs((NSInteger)[best[@"duration"] doubleValue] - seconds);
+        NSInteger off = labs((NSInteger)SGLyricsNumber(record[@"duration"]) - seconds);
+        NSInteger wasOff = labs((NSInteger)SGLyricsNumber(best[@"duration"]) - seconds);
         return off < wasOff;
     }
     NSString *text = record[@"syncedLyrics"] ?: record[@"plainLyrics"] ?: @"";
@@ -134,7 +134,7 @@ static NSDictionary *bestOf(id found, NSInteger seconds) {
     NSDictionary *best = nil;
     for (NSDictionary *record in [found isKindOfClass:NSArray.class] ? found : @[]) {
         if (![record isKindOfClass:NSDictionary.class]) continue;
-        NSInteger length = (NSInteger)[record[@"duration"] doubleValue];
+        NSInteger length = (NSInteger)SGLyricsNumber(record[@"duration"]);
         if (seconds > 0 && length > 0 && labs(length - seconds) > kLengthSlack) continue;
         if (betterRecord(record, best, seconds)) best = record;
     }
