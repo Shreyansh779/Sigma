@@ -20,6 +20,7 @@
 #import "Shared/Lossless/SGLossless.h"
 #import "Settings/SGPageStyle.h"
 #import "Shared/Player/PlayerEvents.h"
+#import "Shared/Player/PlayerState.h"
 #import "Shared/Haptics/Haptics.h"
 #import "Redesigned/Kit/SGRGlass.h"
 #import "Redesigned/Kit/SGRTokens.h"
@@ -94,6 +95,8 @@ static const double kBreakOut = 0.35, kBreakSwell = 1.2, kBreakSwellShare = 0.35
 static const double kBreakSlack = 0.03;
 // A position that has not moved for this long is a paused player, not two frames between readings.
 static const CFTimeInterval kStillFor = 0.1;
+// How long nothing on the page moves before the display link is paused (see calmDown).
+static const CFTimeInterval kCalmAfter = 1.5;
 
 @interface CAFilter : NSObject
 + (instancetype)filterWithType:(NSString *)type;
@@ -1279,7 +1282,7 @@ typedef struct {
 - (BOOL)accessibilityActivate { return self.activate ? self.activate() : NO; }
 @end
 
-@interface SGRKaraokeView () <UIScrollViewDelegate>
+@interface SGRKaraokeView () <UIScrollViewDelegate, SGPlayerStateObserver>
 @end
 
 @implementation SGRKaraokeView {
@@ -1290,6 +1293,8 @@ typedef struct {
     CGFloat _browseAnchor;
     NSInteger _browseBreak;
     CADisplayLink *_link;
+    NSTimer *_poll;              // looking a few times a second while the link is paused, nothing on the page moving
+    CFTimeInterval _stirredAt;   // when something last set the page moving
     NSString *_track;
     NSArray<SGKaraokeLine *> *_lines;
     // The song is placed from its lines' heights alone; views exist for the lines in and near sight.
@@ -1402,6 +1407,7 @@ typedef struct {
     // away rather than by the view going: see scheduleLink.
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(scheduleLink) name:UIApplicationDidBecomeActiveNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(scheduleLink) name:UIApplicationWillResignActiveNotification object:nil];
+    SGAddPlayerStateObserver(self);
     return self;
 }
 
@@ -1510,6 +1516,7 @@ typedef struct {
 }
 
 - (void)tapped:(UITapGestureRecognizer *)tap {
+    [self stir];
     BOOL explains;
     UIView *target = [self tapTargetAt:[tap locationInView:self] explains:&explains];
     if (target == _credit) SGLyricsOpenCreditLinks(_creditLinks, _credit);
@@ -1528,6 +1535,7 @@ typedef struct {
 }
 
 - (void)held:(UILongPressGestureRecognizer *)hold {
+    [self stir];
     if (hold.state != UIGestureRecognizerStateBegan || !_meanings.count) return;
     if (_sing.userInteractionEnabled && [_sing pointInside:[hold locationInView:_sing] withEvent:nil]) return;
     CGPoint point = [hold locationInView:_scroll];
@@ -1566,6 +1574,7 @@ typedef struct {
 // Lines are placed for a content offset of 0, so following the song means scrolling back to 0.
 // While the user browses, placement stands still and every line is sharp.
 - (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView {
+    [self stir];
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(followSong) object:nil];
     // The glide home is a view animation of the offset, which UIScrollView does not know to stop at a touch: left
     // to run it kept drawing the offset it was headed for over the finger's until it ended.
@@ -1589,6 +1598,7 @@ typedef struct {
 // In the caller's animation: the glass dematerializes by its effect and the glyph fades by its alpha, the
 // one view of the two with no glass in it.
 - (void)setExtrasHidden:(BOOL)hidden {
+    [self stir];
     _extrasHidden = hidden;
     if (_extrasBox) {
         SGRShowGlass(SGRGlassInside(_extrasBox, &kExtrasGlassKey, kExtrasSide), !hidden);
@@ -1625,6 +1635,7 @@ typedef struct {
 // the player reports the seek, which takes a few frames. Read before then, the position still on the line
 // being sung put the stack back on it, and the seek's arrival then jumped it over to the tapped one.
 - (void)glideTo:(NSInteger)ms {
+    [self stir];
     _seekTo = ms;
     _seekAt = CACurrentMediaTime();
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(followSong) object:nil];
@@ -1666,6 +1677,8 @@ typedef struct {
 // scripts/battery-probe.sh. Nothing of the card is seen from the background, so nothing is drawn.
 - (void)scheduleLink {
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(startLink) object:nil];
+    [_poll invalidate];
+    _poll = nil;
     [_link invalidate];
     _link = nil;
     if (!self.window) return;
@@ -1679,7 +1692,46 @@ typedef struct {
     if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
     _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick)];
     _link.preferredFrameRateRange = CAFrameRateRangeMake(80, 120, 120);
+    _stirredAt = CACurrentMediaTime();
     [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+}
+
+// The frame being drawn, or now while the link is paused.
+- (CFTimeInterval)frameTime {
+    return _link && !_link.paused ? _link.targetTimestamp : CACurrentMediaTime();
+}
+
+// Nothing on the page moves (paused, plain text at rest): the link is paused rather than slowed, because a link
+// asking for a low rate, even uncapped, holds the player's 120 Hz animations back (see scheduleLink). A timer,
+// which asks the display for nothing, still watches the track, its lines and the clock five times a second.
+- (void)calmDown {
+    _link.paused = YES;
+    __weak typeof(self) weakSelf = self;
+    _poll = [NSTimer timerWithTimeInterval:0.2 repeats:YES block:^(NSTimer *timer) { [weakSelf tick]; }];
+    [NSRunLoop.mainRunLoop addTimer:_poll forMode:NSRunLoopCommonModes];
+}
+
+// Something is about to move: the link back at the display's rate before its next frame.
+- (void)stir {
+    _stirredAt = CACurrentMediaTime();
+    if (!_link.paused) return;
+    [_poll invalidate];
+    _poll = nil;
+    _link.paused = NO;
+}
+
+// Play, pause, a new track: the clock is about to move, or the page to change.
+- (void)playerStateDidChange:(SPTPlayerState *)state {
+    [self stir];
+}
+
+// A seek while paused, from Spotify's own scrubber: a report that moves the position. One that leaves it
+// where it was lets the link stay calm.
+- (void)playerStateDidReport:(SPTPlayerState *)state {
+    if (_plain) return;
+    NSInteger ms = _sample ? [self positionMs]
+                           : (NSInteger)((state.isPaused ? state.positionAsOfTimestamp : state.position) * 1000) - SGKaraokeDelayMs();
+    if (ms != _reported) [self stir];
 }
 
 - (void)playerTransitionChanged:(NSNotification *)note {
@@ -2239,6 +2291,7 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
 // below, lit; the stack moves on to it once the line at the anchor is sung out.
 - (void)placeLinesAnimated:(BOOL)animated {
     if (_browsing || !_tops.count) return;
+    [self stir];
     _focusTop = _tops[(NSUInteger)MAX(_focus, 0)].doubleValue;
     [self showLinesInSight];
     for (NSNumber *key in _shown) [self placeLine:_shown[key] at:key.integerValue animated:animated];
@@ -2348,7 +2401,7 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
 // corrections. A seek or a new track is too far off to ease and is taken at once.
 - (double)clockMs {
     NSInteger raw = [self positionMs];
-    CFTimeInterval shown = _link ? _link.targetTimestamp : CACurrentMediaTime();
+    CFTimeInterval shown = [self frameTime];
     if (_seekAt) {
         // A paused player never moves, so the hold ends by the position or the time, not by motion.
         BOOL reported = raw >= 0 && labs(raw - _seekTo) <= kSeekNearMs;
@@ -2361,7 +2414,10 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
         _seekAt = 0;
     }
     BOOL running = raw != _reported;   // a paused player reports the same position every frame
-    if (running) _stillSince = 0;
+    if (running) {
+        _stillSince = 0;
+        [self stir];
+    }
     else if (!_stillSince) _stillSince = shown;
     double reported = raw + (running ? (shown - CACurrentMediaTime()) * 1000 : 0);
     double predicted = _clock + (running ? (shown - _clockTime) * 1000 : 0);
@@ -2373,6 +2429,10 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
 }
 
 - (void)tick {
+    // A paused clock and a page at rest draw nothing new: once what was last set moving has finished, a few
+    // looks a second still watch the track, its lines and the clock, and whatever moves stirs the link back.
+    if (_seekAt || _scroll.isTracking || _scroll.isDecelerating) [self stir];
+    else if (_link && !_link.paused && [self frameTime] - _stirredAt > kCalmAfter) [self calmDown];
     NSString *track = _sample ? @"sample" : SGKaraokePlayingTrack();
     if (!(track == _track || [track isEqualToString:_track])) {
         SGLog(@"karaoke: page shows track %@, lyrics %@", track, [self linesFor:track] ? @"captured" : @"not captured yet");
@@ -2433,7 +2493,7 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
     double now = [self clockMs];
     [self arrangeAt:now glide:_sample != nil];   // the preview coming round glides back to its first line
     for (NSUInteger i = 0; i < _sungCount; i++) [_shown[@(_sung[i])] showTime:now];
-    if (_dots.superview) [_dots showTime:now running:!_stillSince || _link.targetTimestamp - _stillSince < kStillFor at:_link.targetTimestamp];
+    if (_dots.superview) [_dots showTime:now running:!_stillSince || [self frameTime] - _stillSince < kStillFor at:[self frameTime]];
 }
 
 // What is sung at `now` lit and the stack arranged around it; a jump of more than a couple of lines is
