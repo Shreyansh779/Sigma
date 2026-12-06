@@ -293,7 +293,7 @@ NSString *const SGDiscordURL = @"https://discord.gg/9e4GR8TKMj";
 NSString *const SGSupportedSpotifyVersion = @"9.1.90";
 
 NSArray<NSString *> *SGSupportedSpotifyVersions(void) {
-    return @[SGSupportedSpotifyVersion, @"9.1.88", @"9.1.78"];
+    return @[SGSupportedSpotifyVersion, @"9.2.6", @"9.1.88", @"9.1.78"];
 }
 
 NSArray<NSString *> *SGLikelyWorksSpotifyVersions(void) {
