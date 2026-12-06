@@ -22,6 +22,7 @@
 //     PlayerLyrics.x     the lyrics in the player: the cover as a thumbnail, the title up beside it,
 //                        and after a few seconds untouched the lines alone on the whole player
 //     PlayerMorph.x      the open and close grown out of the now playing bar's card, the cover flown
+//     PlayerQueue.m      the Music app's queue in a sheet, opened by the footer's queue button when switched on
 //     PlayerMenu.m       the ⋯ opening the system menu (Redesigned/ContextMenu): Share, Add to playlist and
 //                        Add to queue on top, the player's own items, then More with the rest of Spotify's rows
 //
@@ -141,6 +142,18 @@ UIColor *SGRPlayerImageInk(UIImage *image);
 // Shown or put away by hand for the harness.
 #define SGRKeyLyricsLandscape @"spotifyglass.redesign.lyrics.landscape"
 void SGRPlayerShowLandscape(BOOL show);
+
+#pragma mark - the Music app's queue (PlayerQueue.m)
+
+// The footer's queue button opens the Music app's queue (a sheet of shuffle, repeat and the sleep timer over Up Next,
+// History and drag handles) in place of Spotify's queue screen. Off until switched on, read at launch.
+#define SGRKeyPlayerMusicQueue @"spotifyglass.redesign.player.musicQueue"
+BOOL SGRPlayerMusicQueueOn(void);
+// Opens the sheet over what `from` is in; nothing while it is open already.
+void SGRPlayerShowMusicQueue(UIView *from);
+// Called on every footer layout with Spotify's queue button (PlayerFooter.x): with the switch on, the mod's own button
+// over it opens the sheet; off, nothing.
+void SGRPlayerTakeQueueButton(UIView *queue);
 
 #pragma mark - the volume (PlayerVolume.m)
 

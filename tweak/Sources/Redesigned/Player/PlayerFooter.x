@@ -277,7 +277,9 @@ static const CGFloat kReachSlop = 12;
         CGRect frame = [self convertRect:view.bounds fromView:view];
         if (CGRectIsEmpty(frame) || !CGRectContainsPoint(CGRectInset(frame, -kReachSlop, -kReachSlop), point)) return;
         CGFloat distance = hypot(point.x - CGRectGetMidX(frame), point.y - CGRectGetMidY(frame));
-        if (distance < best) {
+        // With the Music app's queue on, a tie goes to the deeper view (the walk goes parent first): its button over
+        // Spotify's queue button (PlayerQueue.m) has Spotify's centre.
+        if (distance < best || (distance == best && SGRPlayerMusicQueueOn())) {
             best = distance;
             nearest = view;
         }
@@ -394,6 +396,7 @@ static void layOutFooter(UIViewController *unit) {
 
     UIView *queue = SGRFindByIdentifier(host, @"QueueButtonNowPlaying", &kQueueKey);
     standInForQueue((SPTEncoreIconView *)SGRFindByIdentifier(queue, @"Encore.IconView", &kQueueIconKey));
+    SGRPlayerTakeQueueButton(queue);
     CGFloat queueFrom = moveTo(arrangedAround(queue, host), queue, CGPointMake(CGRectGetMidX(queue.bounds), CGRectGetMidY(queue.bounds)), host, round(width * (rtl ? kLeading : kTrailing)));
 
     lowerRow(host);
