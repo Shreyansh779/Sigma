@@ -70,6 +70,7 @@ void SGPickAccent(void) {
     picker.supportsAlpha = NO;
     picker.selectedColor = SGAccentColor() ?: [UIColor colorWithRed:0x1E / 255.0 green:0xD7 / 255.0 blue:0x60 / 255.0 alpha:1];
     picker.delegate = delegate;
+    SGPresentDark(picker);   // the mod's panes are dark whatever the phone is set to
     [SGTopController() presentViewController:picker animated:YES completion:nil];
 }
 
