@@ -81,13 +81,16 @@ static SGRArtworkField *fieldIn(UIView *page) {
 %end
 
 // The list paints itself the base surface from its own pass rather than through a layer that the repaint
-// hook would hear about, so it is cleared where it is laid out.
-%hook _TtC35ListUXPlatform_FreeTierPlaylistImpl32FTPTouchCancellingCollectionView
+// hook would hear about, so it is cleared where it is laid out. 9.2.x renamed the list's class
+// FTPPlaylistCollectionView, so the class is picked at launch.
+%group PlaylistList
+%hook SGRPlaylistList
 - (void)layoutSubviews {
     %orig;
     UIScrollView *list = (UIScrollView *)self;
     if (list.backgroundColor && SGIsBaseSurface(list.backgroundColor.CGColor)) list.backgroundColor = UIColor.clearColor;
 }
+%end
 %end
 
 %ctor {
@@ -108,9 +111,10 @@ static SGRArtworkField *fieldIn(UIView *page) {
         @"ios-feature-freetierplaylist.pin_curation_actions": @NO,
     });
     if (!SGRedesignedUI()) return;
+    Class list = NSClassFromString(@"_TtC35ListUXPlatform_FreeTierPlaylistImpl25FTPPlaylistCollectionView")
+              ?: NSClassFromString(@"_TtC35ListUXPlatform_FreeTierPlaylistImpl32FTPTouchCancellingCollectionView");
+    if (list) %init(PlaylistList, SGRPlaylistList = list);
+    else SGLog(@"redesign playlist: no playlist collection view class");
     %init;
-    SGRequireClasses(@[
-        @"_TtC35ListUXPlatform_FreeTierPlaylistImpl17FTPViewController",
-        @"_TtC35ListUXPlatform_FreeTierPlaylistImpl32FTPTouchCancellingCollectionView",
-    ]);
+    SGRequireClasses(@[@"_TtC35ListUXPlatform_FreeTierPlaylistImpl17FTPViewController"]);
 }
