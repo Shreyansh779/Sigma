@@ -4,7 +4,7 @@
 #import "SGRRestyle.h"
 #import "SGRTokens.h"
 
-static char kPlateKey, kImageObserverKey, kLayoutObserverKey, kSuppressedKey;
+static char kPlateKey, kImageObserverKey, kLayoutObserverKey, kSuppressedKey, kReportingKey;
 
 @interface SGRWeakBox : NSObject
 @property (nonatomic, weak) id value;
@@ -22,8 +22,16 @@ static BOOL subclassable(Class cls) {
     return strncmp(name, "_Tt", 3) != 0 && !strchr(name, '.') && strncmp(name, "NSKVONotifying_", 15) != 0;
 }
 
-// The class `prefix` + the instance's class, made once, answering `class` with the original so
-// isKindOfClass:, NSStringFromClass and the tree dumps see what Spotify made.
+// The first class up from `cls` that is not one of these instance subclasses: Spotify's own.
+static Class spotifysClass(Class cls) {
+    while (cls && strncmp(class_getName(cls), "SGR", 3) == 0) cls = class_getSuperclass(cls);
+    return cls;
+}
+
+// The class `prefix` + the instance's class, made once, answering `class` with Spotify's own (past any
+// subclass of ours already under it: a view both suppressed and observed reported the inner one, and
+// [view class] == UIStackView.class failed) so isKindOfClass:, NSStringFromClass and the tree dumps see what
+// Spotify made.
 static Class instanceSubclass(Class original, const char *prefix, void (^install)(Class subclass, Class original)) {
     NSString *name = [NSString stringWithFormat:@"%s%s", prefix, class_getName(original)];
     Class subclass = objc_getClass(name.UTF8String);
@@ -31,7 +39,8 @@ static Class instanceSubclass(Class original, const char *prefix, void (^install
     subclass = objc_allocateClassPair(original, name.UTF8String, 0);
     if (!subclass) return Nil;
     install(subclass, original);
-    class_addMethod(subclass, @selector(class), imp_implementationWithBlock(^Class(id self) { return original; }), "#@:");
+    Class shown = spotifysClass(original);
+    class_addMethod(subclass, @selector(class), imp_implementationWithBlock(^Class(id self) { return shown; }), "#@:");
     objc_registerClassPair(subclass);
     return subclass;
 }
@@ -39,7 +48,11 @@ static Class instanceSubclass(Class original, const char *prefix, void (^install
 // Moves the view into the subclass unless it is already in it; NO when the view cannot be subclassed.
 static BOOL adopt(UIView *view, const char *prefix, void (^install)(Class subclass, Class original)) {
     Class current = object_getClass(view);
-    if (strncmp(class_getName(current), prefix, strlen(prefix)) == 0) return YES;
+    // Already in it anywhere up the chain: a view suppressed, then observed, then suppressed again was wrapped
+    // once more each time, each wrap running its override again.
+    for (Class cls = current; cls && strncmp(class_getName(cls), "SGR", 3) == 0; cls = class_getSuperclass(cls)) {
+        if (strncmp(class_getName(cls), prefix, strlen(prefix)) == 0) return YES;
+    }
     if (!subclassable(current)) return NO;
     Class subclass = instanceSubclass(current, prefix, install);
     if (!subclass) return NO;
@@ -191,7 +204,13 @@ void SGRMonospacedDigits(UILabel *label) {
             });
         }
     });
-    Class original = kept ? class_getSuperclass(object_getClass(label)) : object_getClass(label);
+    // The class under our monospaced one, which may sit below another subclass of ours (adopt).
+    Class original = object_getClass(label);
+    if (kept) {
+        Class cls = original;
+        while (cls && strncmp(class_getName(cls), "SGRMonospaced_", 14) != 0) cls = class_getSuperclass(cls);
+        if (cls) original = class_getSuperclass(cls);
+    }
     keepMonospaced(label, original);
 }
 
@@ -225,8 +244,8 @@ BOOL SGRObserveImage(UIImageView *view, void (^changed)(UIImageView *view)) {
 }
 
 // A pass the block itself sets off (a frame it moves) reaches layoutSubviews again before the block has
-// returned; one level is enough to settle, and re-entering would not end.
-static BOOL sg_reportingLayout = NO;
+// returned; one level is enough to settle, and re-entering would not end. Kept per view: a global flag
+// dropped the pass of another observed view that the block laid out.
 
 BOOL SGRObserveLayout(UIView *view, void (^laidOut)(UIView *view)) {
     if (![view isKindOfClass:UIView.class]) return NO;
@@ -235,12 +254,12 @@ BOOL SGRObserveLayout(UIView *view, void (^laidOut)(UIView *view)) {
         addOverride(subclass, original, @selector(layoutSubviews), ^(UIView *self) {
             struct objc_super parent = {self, original};
             ((void (*)(struct objc_super *, SEL))objc_msgSendSuper)(&parent, @selector(layoutSubviews));
-            if (sg_reportingLayout) return;
+            if (objc_getAssociatedObject(self, &kReportingKey)) return;
             void (^block)(UIView *) = objc_getAssociatedObject(self, &kLayoutObserverKey);
             if (!block) return;
-            sg_reportingLayout = YES;
+            objc_setAssociatedObject(self, &kReportingKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             block(self);
-            sg_reportingLayout = NO;
+            objc_setAssociatedObject(self, &kReportingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         });
     });
     if (!kept) {
