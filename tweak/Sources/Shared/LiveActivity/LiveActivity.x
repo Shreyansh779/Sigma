@@ -86,6 +86,7 @@ static NSMutableSet<NSString *> *sg_lookEnded;
 static NSDate *sg_lastStart;
 static NSDate *sg_lastSent;
 static SGLiveActivityTab sg_tab;
+static NSDate *sg_noneAt;   // when ActivityKit last said none is showing, with the app in the background
 
 static void tick(void) API_AVAILABLE(ios(17.0));
 
@@ -94,6 +95,7 @@ static void startTimer(NSTimeInterval every) API_AVAILABLE(ios(17.0)) {
     [sg_timer invalidate];
     sg_tickEvery = every;
     sg_timer = [NSTimer timerWithTimeInterval:every repeats:YES block:^(NSTimer *t) { tick(); }];
+    sg_timer.tolerance = every * 0.2;   // lets the system batch the wakeups
     [NSRunLoop.mainRunLoop addTimer:sg_timer forMode:NSRunLoopCommonModes];
 }
 
@@ -103,16 +105,15 @@ static void send(NSString *shown, void (^show)(void)) API_AVAILABLE(ios(17.0)) {
     // ActivityKit is asked only when there is something to send: each question is a round trip to the system,
     // and this runs four times a second. An activity ended from outside is started again within kRefresh.
     if ([shown isEqualToString:sg_shown] && -sg_lastSent.timeIntervalSinceNow < kRefresh) return;
-    static NSDate *noneAt;   // when ActivityKit last said none is showing, with the app in the background
     BOOL background = UIApplication.sharedApplication.applicationState != UIApplicationStateActive;
-    if (background && noneAt && -noneAt.timeIntervalSinceNow < kRefresh) return;
-    noneAt = nil;
+    if (background && sg_noneAt && -sg_noneAt.timeIntervalSinceNow < kRefresh) return;
+    sg_noneAt = nil;
     if (!SGLiveActivityBridge.isShowing) {
         if (background) {
             // Nothing to send to, and none can start in the background: asked again after kRefresh.
             static NSUInteger told;
             if (told++ < 5) SGLog(@"live activity: none showing, not sent in the background");
-            noneAt = [NSDate date];
+            sg_noneAt = [NSDate date];
             return;
         }
         if (sg_lastStart && -sg_lastStart.timeIntervalSinceNow < kStartRetry) return;
@@ -258,6 +259,9 @@ static void readArtwork(SPTPlayerState *state, NSString *trackID) {
 }
 
 static void tick(void) API_AVAILABLE(ios(17.0)) {
+    // Nothing showing and the app in the background: send() would drop the card anyway, so it is not built.
+    if (sg_noneAt && -sg_noneAt.timeIntervalSinceNow < kRefresh &&
+        UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
     id<SPTPlayer> player = SGKaraokePlayer();
     SPTPlayerState *state = player.state;
     SPTPlayerTrack *track = state.track;

@@ -3,7 +3,7 @@
 // player core keeps that timer and pauses at its end; this only reads it off the player's state
 // (SPTPlayerState's sleepTimer, Headers/SPTPlayer.h) and never pauses or changes anything of Spotify's.
 //
-// A check four times a second runs while Spotify plays, or while one of its timers is followed or has just
+// A check four times a second runs while Spotify has a timer set, or while one of its timers is followed or has just
 // gone off; a player state observer starts and stops it. Over the last seconds before the time, or before
 // the end of the track, the gain comes down. Once the timer is up (its time came, the track it ended changed,
 // Spotify paused or dropped the timer within a couple of seconds of its end) the gain stays down until
@@ -112,9 +112,12 @@ static void follow(SPTPlayerState *state, NSString *key, NSUInteger type, NSDate
 
 static void check(void);
 
-// Runs the check while Spotify plays or a timer of its needs it.
+// Runs the check only while Spotify has a timer set or one of its timers needs it: not for all playback, which
+// woke the phone four times a second for nothing.
 static void watch(SPTPlayerState *state) {
-    BOOL needed = (state.isPlaying && !state.isPaused) || sg_following || sg_holdUntil || sg_lowered;
+    SPTSleepTimer *spotifys = [state respondsToSelector:@selector(sleepTimer)] ? state.sleepTimer : nil;
+    BOOL set = [spotifys respondsToSelector:@selector(type)] && spotifys.type != 0;
+    BOOL needed = set || sg_following || sg_holdUntil || sg_lowered;
     if (needed == (sg_check != nil)) return;
     if (!needed) {
         [sg_check invalidate];
@@ -122,6 +125,7 @@ static void watch(SPTPlayerState *state) {
         return;
     }
     sg_check = [NSTimer timerWithTimeInterval:kCheckEvery repeats:YES block:^(NSTimer *timer) { check(); }];
+    sg_check.tolerance = 0.05;
     [NSRunLoop.mainRunLoop addTimer:sg_check forMode:NSRunLoopCommonModes];
 }
 
@@ -164,6 +168,10 @@ static void check(void) {
 @implementation SGSpotifySleepTimerWatch
 - (void)playerStateDidChange:(SPTPlayerState *)state {
     watch(state);
+}
+// Setting a timer is a report of its own, not one of the changes above.
+- (void)playerStateDidReport:(SPTPlayerState *)state {
+    if (!sg_check) watch(state);
 }
 @end
 

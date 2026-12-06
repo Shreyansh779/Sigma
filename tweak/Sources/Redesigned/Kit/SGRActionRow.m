@@ -317,6 +317,8 @@ static BOOL indicatorOn(UIView *button, BOOL *found) {
             [timer invalidate];
             return;
         }
+        // The window stays set on a locked phone or in the background, where nobody sees the glyph.
+        if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
         [button feedFrom:button.source];
     }];
     _downloadTimer.tolerance = interval * 0.2;

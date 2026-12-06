@@ -3,10 +3,15 @@
 
 static NSString *const kIndex = @".index.plist";   // track URI -> file name
 
+// Made once a launch: asked every second by the coordinator, the mkdir and path search were wasted calls.
 NSString *SGLosslessStoreDirectory(void) {
-    NSString *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-    NSString *directory = [documents stringByAppendingPathComponent:@"Lossless"];
-    [NSFileManager.defaultManager createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:NULL];
+    static NSString *directory;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSString *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+        directory = [documents stringByAppendingPathComponent:@"Lossless"];
+        [NSFileManager.defaultManager createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:NULL];
+    });
     return directory;
 }
 

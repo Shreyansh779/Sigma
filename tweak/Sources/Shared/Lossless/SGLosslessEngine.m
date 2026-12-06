@@ -306,7 +306,9 @@ static void fill(NSString *path, double rate, uint64_t from, uint64_t generation
             atomic_store(&sg_ringEnd, end);
             seek = YES;
         }
-        if (end + kChunk > reading + kRing - kChunk) { usleep(20000); continue; }
+        // Full: room for a chunk comes once the reader is a chunk on, about 0.19 s at 44.1 kHz; polling at 50 Hz
+        // kept a thread waking for the whole song.
+        if (end + kChunk > reading + kRing - kChunk) { usleep((useconds_t)MIN(250000.0, kChunk / MAX(rate, 8000.0) * 1e6)); continue; }
         UInt32 got = readAt(&reader, end, kChunk, l, r, seek);
         if (!got) break;
         seek = NO;

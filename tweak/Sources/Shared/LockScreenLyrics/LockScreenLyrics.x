@@ -2,14 +2,15 @@
 // sends it again each time the line changes. Spotify itself only ever sees its own dictionary back.
 //
 // The timer follows the playback rate rather than running from launch: a paused player's line does not
-// move, so working it out four times a second only wakes the phone. The lock screen keeps the line it
-// was left on until the sound starts again.
+// move. While playing it is a one-shot armed for the next moment the line can change, not a poll four
+// times a second. The lock screen keeps the line it was left on until the sound starts again.
 #import <MediaPlayer/MediaPlayer.h>
 #import "Core/SGCore.h"
 #import "LockScreenLyrics.h"
 #import "Shared/Lyrics/Lyrics.h"
 #import "Headers/SPTPlayer.h"
 
+// How soon to look again while the line cannot be worked out yet.
 static const NSTimeInterval kTick = 0.25;
 // Past a line's sung end by this much, with the next line at least this far off, the artist comes back.
 static const NSInteger kBreakMs = 4000;
@@ -62,8 +63,28 @@ static double elapsedAt(NSDictionary *info, CFAbsoluteTime reportedAt, CFAbsolut
     return [info[MPNowPlayingInfoPropertyElapsedPlaybackTime] doubleValue] + rate * (now - reportedAt);
 }
 
-// nil between lines and for a track without synced lyrics, plain text included.
-static NSString *lineFor(NSDictionary *info, double elapsed) {
+// Ms of the song from `position` to the next point the shown line can change, -1 for none left.
+static NSInteger msToChange(NSArray<SGKaraokeLine *> *lines, NSInteger index, NSInteger position) {
+    NSInteger next = NSIntegerMax;
+    for (SGKaraokeLine *line in lines) {
+        NSInteger ats[] = {line.start, line.start - kBreakMs, line.end + kBreakMs + 1};
+        for (size_t i = 0; i < sizeof ats / sizeof *ats; i++) {
+            if (ats[i] > position && ats[i] < next) next = ats[i];
+        }
+    }
+    if (index >= 0) {
+        for (NSArray<SGKaraokeWord *> *piece in piecesOf(lines[index])) {
+            NSInteger at = piece.firstObject.start;
+            if (at > position && at < next) next = at;
+        }
+    }
+    return next == NSIntegerMax ? -1 : next - position;
+}
+
+// nil between lines and for a track without synced lyrics, plain text included. `wait` is set to the
+// seconds of the song until the line can change: kTick while it cannot be told, -1 for never.
+static NSString *lineFor(NSDictionary *info, double elapsed, NSTimeInterval *wait) {
+    *wait = kTick;
     SPTPlayerState *state = [(id<SPTPlayer>)SGKaraokePlayer() state];
     // The player's track can lag behind the now playing info; its lyrics would then be another song's.
     if (![state.track.trackTitle isEqualToString:info[MPMediaItemPropertyTitle]]) return nil;
@@ -74,9 +95,14 @@ static NSString *lineFor(NSDictionary *info, double elapsed) {
         return nil;
     }
     // Plain text has no line being sung to show.
-    if (SGKaraokeLinesTiming(lines) == SGKaraokeTimingNone) return nil;
+    if (SGKaraokeLinesTiming(lines) == SGKaraokeTimingNone) {
+        *wait = -1;
+        return nil;
+    }
     NSInteger position = (NSInteger)(elapsed * 1000) - SGKaraokeDelayMs();
     NSInteger index = SGKaraokeLeadLine(lines, position);
+    NSInteger ms = msToChange(lines, index, position);
+    *wait = ms > 0 ? (ms + 1) / 1000.0 : -1;   // a ms on, past the truncation of the position
     if (index < 0) return nil;
     BOOL nextFarOff = index + 1 == (NSInteger)lines.count || lines[index + 1].start - position > kBreakMs;
     if (position > lines[index].end + kBreakMs && nextFarOff) return nil;
@@ -97,6 +123,15 @@ static NSDictionary *withLine(NSDictionary *info, NSString *line, double elapsed
     return shown;
 }
 
+// Arms the one-shot `wait` seconds of the song from now, at the reported rate; parked for a negative wait.
+static void arm(NSTimeInterval wait, NSDictionary *info) {
+    if (!sg_timer) return;
+    NSNumber *reported = info[MPNowPlayingInfoPropertyPlaybackRate];
+    double rate = reported.doubleValue > 0 ? reported.doubleValue : 1;
+    dispatch_time_t when = wait < 0 ? DISPATCH_TIME_FOREVER : dispatch_time(DISPATCH_TIME_NOW, (int64_t)(wait / rate * NSEC_PER_SEC));
+    dispatch_source_set_timer(sg_timer, when, DISPATCH_TIME_FOREVER, 10 * NSEC_PER_MSEC);
+}
+
 static void tick(void) {
     NSDictionary *info;
     CFAbsoluteTime reportedAt;
@@ -104,10 +139,15 @@ static void tick(void) {
         info = sg_spotifyInfo;
         reportedAt = sg_spotifyInfoAt;
     }
-    if (!info[MPNowPlayingInfoPropertyElapsedPlaybackTime]) return;
+    if (!info[MPNowPlayingInfoPropertyElapsedPlaybackTime]) {
+        arm(kTick, info);
+        return;
+    }
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
     double elapsed = elapsedAt(info, reportedAt, now);
-    NSString *line = lineFor(info, elapsed);
+    NSTimeInterval wait;
+    NSString *line = lineFor(info, elapsed, &wait);
+    arm(wait, info);
     if (line == sg_shownLine || [line isEqualToString:sg_shownLine]) return;
     sg_shownLine = line;
     sg_resending = YES;
@@ -126,16 +166,10 @@ static void setTicking(BOOL on) {
     // A strict GCD timer: the main run loop's timers are throttled while the screen is off, and the lines stood
     // still on a locked phone.
     sg_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, DISPATCH_TIMER_STRICT, dispatch_get_main_queue());
-    uint64_t every = (uint64_t)(kTick * NSEC_PER_SEC);
-    dispatch_source_set_timer(sg_timer, dispatch_time(DISPATCH_TIME_NOW, every), every, 10 * NSEC_PER_MSEC);
-    dispatch_source_set_event_handler(sg_timer, ^{
-        static CFAbsoluteTime last;
-        static int late;
-        CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
-        if (last && now - last > 2 && late++ < 5) SGLog(@"%s: ticked %.1f s late", __FILE_NAME__, now - last - kTick);
-        last = now;
-        tick();
-    });
+    // A one-shot, re-armed by every tick for the next change (arm); the first look is kTick away.
+    dispatch_source_set_timer(sg_timer, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kTick * NSEC_PER_SEC)), DISPATCH_TIME_FOREVER,
+                              10 * NSEC_PER_MSEC);
+    dispatch_source_set_event_handler(sg_timer, ^{ tick(); });
     dispatch_resume(sg_timer);
 }
 
@@ -169,7 +203,9 @@ static BOOL playingBy(NSDictionary *info) {
     }
     setTicking(playing);
     double elapsed = elapsedAt(info, now, now);
-    NSString *line = lineFor(info, elapsed);
+    NSTimeInterval wait;
+    NSString *line = lineFor(info, elapsed, &wait);
+    if (playing) arm(wait, info);   // a seek or a new track moves the next change
     sg_shownLine = line;
     %orig(withLine(info, line, elapsed));
 }

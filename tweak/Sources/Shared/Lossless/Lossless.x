@@ -103,6 +103,11 @@ static const double kRetrySeconds = 2;
         coordinator = [SGLosslessCoordinator new];
         SGAddPlayerStateObserver(coordinator);
         // Position reports are not change callbacks, and a seek or resume shows only in the source's epoch.
-        [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *timer) { [coordinator tick]; }];
+        // Only while playing: paused, nothing moves, and the change callback brings it back on resume.
+        NSTimer *timer = [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *t) {
+            SPTPlayerState *state = SGPlayerState();
+            if (state.isPlaying && !state.isPaused) [coordinator tick];
+        }];
+        timer.tolerance = 0.2;
     });
 }
