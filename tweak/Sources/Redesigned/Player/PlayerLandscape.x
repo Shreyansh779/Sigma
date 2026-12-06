@@ -29,6 +29,7 @@ static BOOL sg_shut;
 #pragma mark - the screen
 
 @interface SGRLandscapeLyricsController : UIViewController <SGPlayerStateObserver, UIGestureRecognizerDelegate>
+@property (nonatomic) BOOL leaving;   // set before the window is let go, so both answers turn portrait together
 @end
 
 @implementation SGRLandscapeLyricsController {
@@ -44,9 +45,12 @@ static BOOL sg_shut;
     UITapGestureRecognizer *_wake;   // only while they are not: the tap that brings them back
 }
 
-// Portrait once the screen is on its way out, or the scene could not turn back while it fades.
+// Portrait once the screen is on its way out, or the scene could not turn back while it fades. Not read off
+// sg_window.rootViewController: UIKit asks while -setRootViewController: is still running, when that is nil yet,
+// and a portrait answer then against the delegate's landscape one for this window is "no common orientation",
+// thrown when the scene is already landscape (coming back from the background turned sideways).
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
-    return sg_window.rootViewController == self ? UIInterfaceOrientationMaskLandscape : UIInterfaceOrientationMaskPortrait;
+    return self.leaving ? UIInterfaceOrientationMaskPortrait : UIInterfaceOrientationMaskLandscape;
 }
 
 - (BOOL)prefersStatusBarHidden {
@@ -369,6 +373,7 @@ static void turnLandscape(BOOL show, BOOL animated) {
         SGLog(@"redesign player: the lyrics turn sideways");
     } else if (!show && sg_window) {
         UIWindow *window = sg_window;
+        ((SGRLandscapeLyricsController *)window.rootViewController).leaving = YES;
         sg_window = nil;
         window.userInteractionEnabled = NO;
         // A sheet up over the lines (a line's meanings) goes with them, or it would be left on a hidden window.
@@ -412,6 +417,11 @@ static void orientationChanged(void) {
         sg_shut = NO;
         SGRPlayerShowLandscape(NO);
     }
+    // Put away in the background, the screen's turn back could not run there: a scene left landscape with no
+    // window that wants it is turned upright now.
+    UIWindowScene *scene = (UIWindowScene *)UIApplication.sharedApplication.connectedScenes.anyObject;
+    if (!sg_window && [scene isKindOfClass:UIWindowScene.class] && UIInterfaceOrientationIsLandscape(scene.interfaceOrientation))
+        requestOrientations(scene, UIInterfaceOrientationMaskPortrait);
 }
 
 %ctor {
