@@ -602,7 +602,10 @@ look where they show Fluid), Animated artwork's Sources; the card's own clip pre
 animated scenarios). Then a Controls card: Volume (on until switched off; PlayerVolume.m), the system's slider under the controls for this iPhone or the Connect device's, and
 Follow the cover (off until switched on; PlayerCoverAccent.x), which paints Spotify's lit like, shuffle and repeat in the most colourful of the cover's
 five colours instead of the accent, once per cover, a grey cover giving the accent back: Spotify bakes the accent into those controls' images, backgrounds and
-Lottie shapes, so the player recolours each of them itself over its bottom stack whenever the colour or a button changes. Then Vibrations under either look, a card for
+Lottie shapes, so the player recolours each of them itself over its bottom stack whenever the colour or a button changes. And Apple Music queue (off until
+switched on, read at launch; PlayerQueue.m, ported from Retrine's GPL-3 queue page): a button of the mod's over Spotify's queue button opens a dark sheet of the
+playing song's cover and title, shuffle, repeat and sleep timer toggles, Up Next under the Music app's headings with a grip per song (moves go to Spotify with
+-[SPTEsperantoPlayer setQueue:options:] on a copy of the queue fetchQueue:on: read), and History above it; off, the button is Spotify's. Then Vibrations under either look, a card for
 Controls (on until switched off) and one for Music Haptics (off until switched on, with an ⓘ saying it
 follows the sound this iPhone plays while Spotify is open), each opening out while its switch is on:
 Controls into its Strength (10 to 100%, a tap at the new strength with each step), Music Haptics into its
