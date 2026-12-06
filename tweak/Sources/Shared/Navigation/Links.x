@@ -191,6 +191,41 @@ NSURL *SGSpotifyURIFromText(NSString *text) {
     return rewrittenURI(trimmed) ?: [NSURL URLWithString:trimmed];
 }
 
+// A spotify.link / spotify.app.link short link, which a sideloaded app (no associated domains) cannot have
+// Spotify resolve. Adapted from Retrine's InboundLinks.m: one HEAD, redirects followed, no cookies or cache.
+static BOOL isShortLink(NSURL *url) {
+    NSString *host = url.host.lowercaseString;
+    return [url.scheme.lowercaseString isEqualToString:@"https"] &&
+           ([host isEqualToString:@"spotify.link"] || [host isEqualToString:@"spotify.app.link"]);
+}
+
+// Opens where the short link leads, only when that is an open.spotify.com page (rewrittenURI turns it into a
+// spotify: URI, tracking parameters dropped). The newest link wins over one still resolving.
+static void openShortLink(NSURL *url) {
+    static NSUInteger generation;
+    NSUInteger mine = ++generation;
+    NSURLSessionConfiguration *config = NSURLSessionConfiguration.ephemeralSessionConfiguration;
+    config.timeoutIntervalForRequest = 5;
+    config.timeoutIntervalForResource = 5;
+    config.HTTPCookieStorage = nil;
+    config.HTTPShouldSetCookies = NO;
+    config.URLCache = nil;
+    config.URLCredentialStorage = nil;
+    NSURLSession *session = [NSURLSession sessionWithConfiguration:config];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+    request.HTTPMethod = @"HEAD";
+    [[session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSURL *landed = response.URL;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (mine != generation) return;
+            NSURL *uri = landed && !isShortLink(landed) ? rewrittenURI(landed.absoluteString) : nil;
+            if (!uri || !SGOpenSpotifyURI(uri)) SGLog(@"links: short link %@ led nowhere to open (%@)", url, error ?: landed);
+            else SGLog(@"links: short link %@ opened %@", url, uri);
+        });
+    }] resume];
+    [session finishTasksAndInvalidate];
+}
+
 @interface NSURL (SpotifyLinkCategory)
 - (NSURL *)spt_normalizedSpotifyURI;
 - (NSURL *)spt_normalizedURI;
@@ -253,6 +288,11 @@ NSURL *SGSpotifyURIFromText(NSString *text) {
 %hook SPTURISchemeDispatcher
 - (BOOL)handleURI:(NSURL *)uri context:(id)context {
     NSURL *rewritten = rewrittenURI(uri.absoluteString);
+    NSURL *target = rewritten ?: uri;
+    if (isShortLink(target)) {
+        openShortLink(target);
+        return YES;
+    }
     if (rewritten) SGLog(@"links: scheme dispatcher rewriting %@ -> %@", uri, rewritten);
     BOOL res = %orig(rewritten ?: uri, context);
     if (!res && rewritten) {
@@ -308,6 +348,10 @@ NSURL *SGSpotifyURIFromText(NSString *text) {
 - (void)URISchemeDispatcher:(id)dispatcher showInvalidSpotifyLinkMessageForURI:(NSURL *)uri {
     sg_linkDispatcher = (SPTLinkDispatcherImplementation *)self;
     NSURL *rewritten = rewrittenURI(uri.absoluteString);
+    if (isShortLink(rewritten ?: uri)) {
+        openShortLink(rewritten ?: uri);
+        return;
+    }
     if (rewritten && SGOpenSpotifyURI(rewritten)) {
         SGLog(@"links: intercepted invalid spotify link alert for %@, opened %@", uri, rewritten);
         return;
@@ -318,6 +362,10 @@ NSURL *SGSpotifyURIFromText(NSString *text) {
 - (void)URISchemeDispatcher:(id)dispatcher showInvalidLinkMessageForURI:(NSURL *)uri {
     sg_linkDispatcher = (SPTLinkDispatcherImplementation *)self;
     NSURL *rewritten = rewrittenURI(uri.absoluteString);
+    if (isShortLink(rewritten ?: uri)) {
+        openShortLink(rewritten ?: uri);
+        return;
+    }
     if (rewritten && SGOpenSpotifyURI(rewritten)) {
         SGLog(@"links: intercepted invalid link alert for %@, opened %@", uri, rewritten);
         return;
