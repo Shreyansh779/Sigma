@@ -52,12 +52,26 @@ static NSMutableDictionary<NSString *, NSNumber *> *countsLocked(void) {
     return sg_counts;
 }
 
+static BOOL sg_unsaved;
+
+static void saveCounts(void) {
+    @synchronized (SGBlockProtocol.class) {
+        if (!sg_unsaved) return;
+        sg_unsaved = NO;
+        [NSUserDefaults.standardUserDefaults setObject:[sg_counts copy] forKey:kCounts];
+    }
+}
+
+// Saved at most every 30 s and as Spotify leaves the front, not on every blocked request: a burst of
+// telemetry would otherwise rewrite the whole defaults file once per request.
 static void countOne(NSString *label) {
     @synchronized (SGBlockProtocol.class) {
         NSMutableDictionary<NSString *, NSNumber *> *counts = countsLocked();
         counts[label] = @(counts[label].unsignedIntegerValue + 1);
-        [NSUserDefaults.standardUserDefaults setObject:counts forKey:kCounts];
+        if (sg_unsaved) return;
+        sg_unsaved = YES;
     }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ saveCounts(); });
 }
 
 static NSString *labelFor(NSURL *url) {
@@ -95,6 +109,7 @@ NSUInteger SGBlockedCount(NSString *label) {
 void SGResetBlocked(void) {
     @synchronized (SGBlockProtocol.class) {
         sg_counts = [NSMutableDictionary dictionary];
+        sg_unsaved = NO;
         [NSUserDefaults.standardUserDefaults removeObjectForKey:kCounts];
     }
 }
@@ -148,6 +163,9 @@ static NSURLSessionConfiguration *carryingProtocol(NSURLSessionConfiguration *co
 %ctor {
     if (SGEnabled(SGKeyBlockTelemetry)) {
         [NSURLProtocol registerClass:SGBlockProtocol.class];
+        for (NSNotificationName name in @[UIApplicationWillResignActiveNotification, UIApplicationWillTerminateNotification]) {
+            [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *note) { saveCounts(); }];
+        }
         %init;
     }
 }
