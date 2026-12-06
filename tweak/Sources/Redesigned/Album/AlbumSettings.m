@@ -25,6 +25,9 @@ UIViewController *SGRAlbumSettingsPage(void) {
             SGSwitchRow(@"Everything else", @"Any other section Spotify sends", SGRKeyAlbumHideOther),
         ], @"Sections are told apart by their English names. With Spotify in another language, Everything else "
            @"covers them all."),
+        SGSection(@"On an artist's page", @[
+            SGSwitchRow(@"About card on glass", @"The biography under the artist's photo", SGRKeyArtistAboutGlass),
+        ]),
         SGSection(@"Hide on an artist's page", @[
             SGSwitchRow(@"Videos", @"In the Music list, and in the Video tab", SGRKeyArtistHideVideos),
             SGSwitchRow(@"Music, Video and Merch tabs", @"Without them the Music list is the page", SGRKeyArtistHideTabs),

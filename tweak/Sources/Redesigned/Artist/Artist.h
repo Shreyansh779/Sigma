@@ -36,3 +36,6 @@ BOOL SGRArtistFollowing(UIView *page, NSString *moreIdentifier, BOOL *following,
 // in the Music list (ArtistSections.x) and the Music / Video / Merch strip (ArtistField.x).
 #define SGRKeyArtistHideVideos @"spotifyglass.redesign.artist.hide.videos"
 #define SGRKeyArtistHideTabs @"spotifyglass.redesign.artist.hide.tabs"
+// ArtistAbout.x: the About card's caption on glass, on until switched off. Cheap on a cell that is not About's.
+#define SGRKeyArtistAboutGlass @"spotifyglass.redesign.artist.aboutGlass"
+void SGRArtistDressAbout(UIView *cell);
