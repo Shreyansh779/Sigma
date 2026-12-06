@@ -72,10 +72,11 @@ static NSMutableURLRequest *requestFor(NSURL *url, NSDictionary<NSString *, NSSt
     return request;
 }
 
-// The body whatever the status, and the reply it came with; nil for both when there was none.
-static void sendForReply(NSURLRequest *request, void (^done)(NSData *body, NSHTTPURLResponse *response)) {
+// The body whatever the status, and the reply it came with; nil for both when there was none. On the
+// session's own queue, so whatever reads the body can do it off the main thread.
+static void sendOffMain(NSURLRequest *request, void (^done)(NSData *body, NSHTTPURLResponse *response)) {
     if (!request) {
-        dispatch_async(dispatch_get_main_queue(), ^{ done(nil, nil); });
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ done(nil, nil); });
         return;
     }
     NSURL *url = request.URL;
@@ -83,35 +84,33 @@ static void sendForReply(NSURLRequest *request, void (^done)(NSData *body, NSHTT
         NSHTTPURLResponse *reply = [response isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse *)response : nil;
         SGLyricsNoteReply(response, error);
         if (error || reply.statusCode >= 400) SGLog(@"lyrics: %@ answered %ld, error %@", url.host, (long)reply.statusCode, error);
-        dispatch_async(dispatch_get_main_queue(), ^{ done(data, reply); });
+        done(data, reply);
     }] resume];
-}
-
-static void send(NSURLRequest *request, void (^done)(NSData *body)) {
-    sendForReply(request, ^(NSData *body, NSHTTPURLResponse *reply) {
-        done(reply.statusCode >= 400 ? nil : body);
-    });
 }
 
 static id jsonIn(NSData *body) {
     return body.length ? [NSJSONSerialization JSONObjectWithData:body options:0 error:nil] : nil;
 }
 
-void SGLyricsGetJSON(NSURL *url, NSDictionary<NSString *, NSString *> *headers, void (^done)(id root)) {
-    send(requestFor(url, headers), ^(NSData *body) {
-        done(jsonIn(body));
+// The JSON is decoded where the reply arrives, off the main thread, and only the result is handed to it: a big
+// reply (a whole song's syllables) no longer holds up a frame of the player.
+void SGLyricsGetJSONReply(NSURL *url, NSDictionary<NSString *, NSString *> *headers, void (^done)(id root, NSHTTPURLResponse *response)) {
+    sendOffMain(requestFor(url, headers), ^(NSData *body, NSHTTPURLResponse *reply) {
+        id root = jsonIn(body);
+        dispatch_async(dispatch_get_main_queue(), ^{ done(root, reply); });
     });
 }
 
-void SGLyricsGetJSONReply(NSURL *url, NSDictionary<NSString *, NSString *> *headers, void (^done)(id root, NSHTTPURLResponse *response)) {
-    sendForReply(requestFor(url, headers), ^(NSData *body, NSHTTPURLResponse *reply) {
-        done(jsonIn(body), reply);
+void SGLyricsGetJSON(NSURL *url, NSDictionary<NSString *, NSString *> *headers, void (^done)(id root)) {
+    SGLyricsGetJSONReply(url, headers, ^(id root, NSHTTPURLResponse *reply) {
+        done(reply.statusCode >= 400 ? nil : root);
     });
 }
 
 void SGLyricsGetText(NSURL *url, void (^done)(NSString *text)) {
-    send(requestFor(url, nil), ^(NSData *body) {
-        done(body.length ? [[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding] : nil);
+    sendOffMain(requestFor(url, nil), ^(NSData *body, NSHTTPURLResponse *reply) {
+        NSString *text = reply.statusCode < 400 && body.length ? [[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding] : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{ done(text); });
     });
 }
 
@@ -122,8 +121,9 @@ void SGLyricsPostJSON(NSURL *url, NSDictionary<NSString *, NSString *> *headers,
     request.HTTPMethod = @"POST";
     request.HTTPBody = written;
     [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
-    send(request, ^(NSData *answer) {
-        done(jsonIn(answer));
+    sendOffMain(request, ^(NSData *answer, NSHTTPURLResponse *reply) {
+        id root = reply.statusCode >= 400 ? nil : jsonIn(answer);
+        dispatch_async(dispatch_get_main_queue(), ^{ done(root); });
     });
 }
 
