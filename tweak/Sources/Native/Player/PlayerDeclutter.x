@@ -37,16 +37,30 @@ static NSString *classNamesIn(UIView *cell) {
     return names;
 }
 
+static char kPlayerListKey;
+
 static NSString *hiddenKeyFor(UICollectionViewCell *cell) {
     // A cell inside another card's list: the outer card decides.
+    UICollectionView *list = nil;
     for (UIView *v = cell.superview; v; v = v.superview) {
         if ([v isKindOfClass:cell.class]) return nil;
+        if (!list && [v isKindOfClass:UICollectionView.class]) list = (UICollectionView *)v;
     }
+    // Every player card names the page, so a list whose cells do not is another page's (Home, Search, an
+    // album): after three such cells and none that does, it is not walked again. A count, not one miss, in
+    // case a placeholder comes first. 1 for the player's list, below 0 for misses so far.
+    NSInteger told = [objc_getAssociatedObject(list, &kPlayerListKey) integerValue];
+    if (told <= -3) return nil;
     NSString *names = nil;
     for (size_t i = 0; i < sizeof(cards) / sizeof(cards[0]); i++) {
         if (!SGHidden(cards[i].key)) continue;
-        if (!names) names = classNamesIn(cell);
-        if ([names containsString:@"NowPlaying_ScrollAPI"] && [names containsString:cards[i].marker]) return cards[i].key;
+        if (!names) {
+            names = classNamesIn(cell);
+            BOOL player = [names containsString:@"NowPlaying_ScrollAPI"];
+            if (list && told != 1) objc_setAssociatedObject(list, &kPlayerListKey, @(player ? 1 : told - 1), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            if (!player) return nil;
+        }
+        if ([names containsString:cards[i].marker]) return cards[i].key;
     }
     return nil;
 }

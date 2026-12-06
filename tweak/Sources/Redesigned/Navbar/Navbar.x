@@ -395,6 +395,8 @@ void SGRRefreshTabBar(void) {
 // What the row settled on, logged whenever it changes: `make log` then says whether the items fit,
 // what is holding their width, and in what order the bar ended up.
 void SGRLogTabBarRow(UIView *tabBar) {
+    // Built on every pass of the bar and each of its items: only with Debug log on (Mod > Mod).
+    if (!SGDebugLog()) return;
     UIStackView *stack = SGRowIn(tabBar);
     if (!stack) return;
     NSMutableString *out = [NSMutableString stringWithFormat:@"row in %@ %@, icon %@ label %@, stack %@ axis %ld dist %ld align %ld spacing %.1f autolayout %d",
