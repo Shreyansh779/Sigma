@@ -8,6 +8,7 @@
 // hold shuffle, previous, play, next, repeat; the footer holds connect, a hidden button, share
 // and the queue; track info ends with the add-to button.
 #import "Core/SGCore.h"
+#import "Native/Declutter/Headings.h"
 #import "NowPlaying.h"
 
 #pragma mark - cards and sections
@@ -54,9 +55,8 @@ static NSString *hiddenKeyFor(UICollectionViewCell *cell) {
 - (UICollectionViewLayoutAttributes *)preferredLayoutAttributesFittingAttributes:(UICollectionViewLayoutAttributes *)attributes {
     UICollectionViewLayoutAttributes *result = %orig;
     NSString *key = hiddenKeyFor((UICollectionViewCell *)self);
-    if (!key) return result;
-    result.size = CGSizeMake(result.size.width, 0);
-    ((UIView *)self).clipsToBounds = YES;
+    if (!key) return SGNativeCollapseRow((UICollectionViewCell *)self, result, NO);
+    SGNativeCollapseRow((UICollectionViewCell *)self, result, YES);
     static dispatch_once_t once;
     dispatch_once(&once, ^{ SGLog(@"collapsed the first card, %@", key); });
     return result;

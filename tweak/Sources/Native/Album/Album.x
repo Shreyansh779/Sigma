@@ -11,6 +11,7 @@
 // page right after the last section, so it counts as a heading of its own and stays.
 #import "Core/SGCore.h"
 #import "Album.h"
+#import "Native/Declutter/Headings.h"
 
 static NSString *const kTemplate = @"CreativeWorkPlatform.CreativeWorkTemplateView";
 
@@ -153,26 +154,6 @@ static NSString *headingIn(UIView *cell) {
     return title ?: @"";
 }
 
-static NSMutableDictionary<NSIndexPath *, NSString *> *headingsOf(UICollectionView *list) {
-    static char key;
-    NSMutableDictionary *headings = objc_getAssociatedObject(list, &key);
-    if (!headings) {
-        headings = [NSMutableDictionary dictionary];
-        objc_setAssociatedObject(list, &key, headings, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    return headings;
-}
-
-// nil above the first heading, or where a cell between this one and its heading is not sized yet.
-static NSString *sectionOf(NSIndexPath *path, NSDictionary<NSIndexPath *, NSString *> *headings) {
-    for (NSInteger item = path.item; item >= 0; item--) {
-        NSString *title = headings[[NSIndexPath indexPathForItem:item inSection:path.section]];
-        if (!title) return nil;
-        if (title.length) return title;
-    }
-    return nil;
-}
-
 static BOOL collapsed(UICollectionViewCell *cell, NSIndexPath *path) {
     if (!path || !anySectionSwitch()) return NO;
     UICollectionView *list = nil;
@@ -181,19 +162,14 @@ static BOOL collapsed(UICollectionViewCell *cell, NSIndexPath *path) {
         if (!list && [v isKindOfClass:UICollectionView.class]) list = (UICollectionView *)v;
     }
     if (!list || !albumPageOf(list)) return NO;
-    NSMutableDictionary *headings = headingsOf(list);
-    headings[path] = headingIn(cell);
-    NSString *section = sectionOf(path, headings);
+    NSString *section = SGNativeSectionOf(list, path, headingIn(cell));
     return section && sectionHidden(section);
 }
 
 %hook _TtC12Element_List18CollectionViewCell
 - (UICollectionViewLayoutAttributes *)preferredLayoutAttributesFittingAttributes:(UICollectionViewLayoutAttributes *)attributes {
     UICollectionViewLayoutAttributes *result = %orig;
-    if (!collapsed((UICollectionViewCell *)self, attributes.indexPath)) return result;
-    result.size = CGSizeMake(result.size.width, 0);
-    ((UIView *)self).clipsToBounds = YES;
-    return result;
+    return SGNativeCollapseRow((UICollectionViewCell *)self, result, collapsed((UICollectionViewCell *)self, attributes.indexPath));
 }
 %end
 

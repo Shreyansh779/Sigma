@@ -14,6 +14,7 @@
 // update] adds three numbers into a stored fullHeaderHeight and pins headerViewHeightConstraint to
 // it, so a hidden cover leaves the room it was counted for. collapseCover() takes that room back.
 #import "Core/SGCore.h"
+#import "Native/Declutter/Headings.h"
 #import "Playlist.h"
 
 @interface NSObject (SGPlaylistHeader)
@@ -224,9 +225,9 @@ static void applyBackdrop(UIView *layout) {
 %hook _TtC35ListUXPlatform_FreeTierPlaylistImpl25ElementCollectionViewCell
 - (UICollectionViewLayoutAttributes *)preferredLayoutAttributesFittingAttributes:(UICollectionViewLayoutAttributes *)attributes {
     UICollectionViewLayoutAttributes *result = %orig;
-    if (!SGHidden(SGHidePlaylistPills) || !identNamed((UIView *)self, @"PlaylistCuration.Row.CurationActionsToolbar")) return result;
-    result.size = CGSizeMake(result.size.width, 0);
-    ((UIView *)self).clipsToBounds = YES;
+    if (!SGHidden(SGHidePlaylistPills) || !identNamed((UIView *)self, @"PlaylistCuration.Row.CurationActionsToolbar"))
+        return SGNativeCollapseRow((UICollectionViewCell *)self, result, NO);
+    SGNativeCollapseRow((UICollectionViewCell *)self, result, YES);
     static dispatch_once_t once;
     dispatch_once(&once, ^{ SGLog(@"playlist pills: asked for a height, answered 0"); });
     return result;

@@ -13,6 +13,7 @@
 #import <CoreImage/CoreImage.h>
 #import "Core/SGCore.h"
 #import "Artist.h"
+#import "Native/Declutter/Headings.h"
 
 static BOOL onArtistPage(UIView *view) {
     for (UIView *v = view.superview; v; v = v.superview) {
@@ -278,28 +279,6 @@ static NSString *headingIn(UIView *cell) {
     return title ?: @"";
 }
 
-// Per list: index path -> heading title, @"" for every other cell sized so far.
-static NSMutableDictionary<NSIndexPath *, NSString *> *headingsOf(UICollectionView *list) {
-    static char key;
-    NSMutableDictionary *headings = objc_getAssociatedObject(list, &key);
-    if (!headings) {
-        headings = [NSMutableDictionary dictionary];
-        objc_setAssociatedObject(list, &key, headings, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    return headings;
-}
-
-// The title of the section the cell falls under; nil above the first heading, or where a cell
-// between it and its heading has not been sized yet.
-static NSString *sectionOf(NSIndexPath *path, NSDictionary<NSIndexPath *, NSString *> *headings) {
-    for (NSInteger item = path.item; item >= 0; item--) {
-        NSString *title = headings[[NSIndexPath indexPathForItem:item inSection:path.section]];
-        if (!title) return nil;
-        if (title.length) return title;
-    }
-    return nil;
-}
-
 static UICollectionView *listOf(UIView *cell) {
     for (UIView *v = cell.superview; v; v = v.superview) {
         if ([v isKindOfClass:UICollectionView.class]) return (UICollectionView *)v;
@@ -317,18 +296,15 @@ static BOOL collapsed(UICollectionViewCell *cell, NSIndexPath *path) {
 
     UICollectionView *list = listOf(cell);
     if (!list) return NO;
-    NSMutableDictionary *headings = headingsOf(list);
-    headings[path] = headingIn(cell);
-    NSString *section = sectionOf(path, headings);
+    NSString *section = SGNativeSectionOf(list, path, headingIn(cell));
     return section && sectionHidden(section);
 }
 
 %hook _TtC12Element_List18CollectionViewCell
 - (UICollectionViewLayoutAttributes *)preferredLayoutAttributesFittingAttributes:(UICollectionViewLayoutAttributes *)attributes {
     UICollectionViewLayoutAttributes *result = %orig;
-    if (!collapsed((UICollectionViewCell *)self, attributes.indexPath)) return result;
-    result.size = CGSizeMake(result.size.width, 0);
-    ((UIView *)self).clipsToBounds = YES;
+    if (!collapsed((UICollectionViewCell *)self, attributes.indexPath)) return SGNativeCollapseRow((UICollectionViewCell *)self, result, NO);
+    SGNativeCollapseRow((UICollectionViewCell *)self, result, YES);
     static dispatch_once_t once;
     dispatch_once(&once, ^{ SGLog(@"artist page: collapsed the first row"); });
     return result;
