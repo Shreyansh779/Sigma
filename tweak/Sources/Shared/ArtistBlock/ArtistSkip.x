@@ -57,6 +57,10 @@ static void skip(SPTPlayerTrack *track, NSDictionary *artist) {
     id player = sg_player;
     if (controller.canSkipNext) {
         [controller skipToNextWhileDragging:NO];
+    } else if (!controller && [player respondsToSelector:@selector(skipToNextTrackWithOptions:)]) {
+        // 9.2.x has no Objective-C playback controller to ask, so the player is told and the core decides.
+        // A controller that is there and refuses is still obeyed.
+        [(id<SPTPlayer>)player skipToNextTrackWithOptions:nil];
     } else if ([player respondsToSelector:@selector(skipToNextTrack)]) {
         [(id<SPTPlayer>)player skipToNextTrack];
     } else {
@@ -104,5 +108,5 @@ static void trackMayHaveChanged(void) {
 
 %ctor {
     %init;
-    SGRequireClasses(@[@"SPTEsperantoPlayer", @"SPTNowPlayingPlaybackControllerImplementation", @"MPNowPlayingInfoCenter"]);
+    SGRequireClasses(@[@"SPTEsperantoPlayer", @"MPNowPlayingInfoCenter"]);
 }

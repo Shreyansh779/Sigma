@@ -7,6 +7,7 @@
 #import "Core/SGCore.h"
 #import "Gestures.h"
 #import "Headers/SPTNowPlayingPlaybackController.h"
+#import "Shared/Player/PlayerState.h"
 
 static __weak SPTNowPlayingPlaybackControllerImplementation *sg_player;
 static void (^sg_observer)(SGGestureAction action);
@@ -17,10 +18,58 @@ void SGGestureSetObserver(void (^observer)(SGGestureAction action)) {
 
 #pragma mark - what a cell does
 
+// 9.2.x made the playback controller a Swift class with no Objective-C methods, so there the player itself
+// is told. The core still refuses what the account may not do.
+static void performOnPlayer(SGGestureAction action, id<SPTPlayer> player, SPTPlayerState *state) {
+    switch (action) {
+        case SGGestureNothing:
+            break;
+        case SGGestureSeekBack:
+        case SGGestureSeekForward: {
+            // A paused state's position would run on from when it was made; positionAsOfTimestamp holds still.
+            double at = state.isPaused ? state.positionAsOfTimestamp : state.position;
+            double to = at + (action == SGGestureSeekBack ? -SGGestureStep() : SGGestureStep());
+            if (state.duration > 0) to = MIN(to, state.duration);
+            [player seekTo:MAX(0, to)];
+            break;
+        }
+        case SGGesturePlayPause:
+            if (state.isPaused) [player resume:nil];
+            else [player pause:nil];
+            break;
+        case SGGestureNextTrack:
+            [player skipToNextTrackWithOptions:nil];
+            break;
+        case SGGesturePreviousTrack:
+            [player skipToPreviousTrackWithOptions:nil];
+            break;
+        case SGGestureShuffle:
+            [player setShufflingContext:!state.options.shufflingContext];
+            break;
+        case SGGestureRepeat:
+            // Off, then the playlist or album, then the track, then off again, the way Spotify's button goes.
+            if (state.options.repeatingTrack) {
+                [player setRepeatingTrack:NO];
+                [player setRepeatingContext:NO];
+            } else if (state.options.repeatingContext) {
+                [player setRepeatingTrack:YES];
+            } else {
+                [player setRepeatingContext:YES];
+            }
+            break;
+    }
+}
+
 static void perform(SGGestureAction action) {
     SPTNowPlayingPlaybackControllerImplementation *player = sg_player;
-    if (!player) return;
+    id<SPTPlayer> core = player ? nil : SGPlayer();
+    SPTPlayerState *state = core ? SGPlayerState() : nil;
+    if (!player && !state) return;
     if (action != SGGestureNothing && sg_observer) sg_observer(action);
+    if (!player) {
+        performOnPlayer(action, core, state);
+        return;
+    }
     switch (action) {
         case SGGestureNothing:
             break;
@@ -136,5 +185,4 @@ void SGGestureAttach(UIView *host) {
 // gesture; the tap goes back to Spotify with the switch.
 %ctor {
     %init;
-    SGRequireClasses(@[@"SPTNowPlayingPlaybackControllerImplementation"]);
 }
