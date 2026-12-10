@@ -45,6 +45,15 @@ static NSSet<NSString *> *regionTitles(void) {
     return titles;
 }
 
+static UIView *findIdentifier(UIView *view, NSString *identifier) {
+    if ([view.accessibilityIdentifier isEqualToString:identifier]) return view;
+    for (UIView *sub in view.subviews) {
+        UIView *found = findIdentifier(sub, identifier);
+        if (found) return found;
+    }
+    return nil;
+}
+
 // The dialog comes in a window of its own, with no SPTEncorePopUpPresenter call to catch, and its title is set only
 // by its first layout.
 %hook PopUpContainer
@@ -52,8 +61,8 @@ static NSSet<NSString *> *regionTitles(void) {
     %orig;
     UIViewController *container = (UIViewController *)self;
     if (container.view.window.hidden) return;
-    static char kTitleKey;
-    NSString *title = ((UILabel *)SGFindIdentifier(container.view, @"PopUp.Dialog.Title-internal", &kTitleKey)).text;
+    UILabel *label = (UILabel *)findIdentifier(container.view, @"PopUp.Dialog.Title-internal");
+    NSString *title = [label isKindOfClass:UILabel.class] ? label.text : nil;
     if (!title || ![regionTitles() containsObject:title]) return;
     container.view.window.hidden = YES;
     id presenter = [(id)%c(SPTEncorePopUpPresenter) valueForKey:@"shared"];
