@@ -24,6 +24,7 @@
 #import "Shared/LiveActivity/LiveActivity.h"
 #import "Shared/AudioEffects/AudioEffectsPage.h"
 #import "Shared/Privacy/Privacy.h"
+#import "Shared/AdBlock/AdBlock.h"
 #import "Shared/ListeningStats/ListeningStats.h"
 #import "Shared/Flags/Flags.h"
 #import "Shared/Haptics/Haptics.h"
@@ -100,6 +101,7 @@ static UIViewController *modSettingsPage(void) {
             pageRow(@"Vibrations", @"waveform", UIColor.systemGreenColor, ^UIViewController *{ return SGVibrationsSettingsPage(); }),
             // Listening stats count plays on the phone under either look, so the row sits with the rest of the data tweaks.
             pageRow(@"Listening stats", @"chart.bar.fill", UIColor.systemYellowColor, ^UIViewController *{ return SGListeningStatsPage(); }),
+            pageRow(@"Premium, ads & privacy", @"shield.lefthalf.filled", UIColor.systemRedColor, ^UIViewController *{ return SGAdsSettingsPage(); }),
             pageRow(@"Privacy & clutter", @"hand.raised.fill", UIColor.systemBlueColor, ^UIViewController *{ return SGPrivacySettingsPage(); }),
         ]),
         SGSection(nil, @[
