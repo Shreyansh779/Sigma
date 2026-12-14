@@ -61,7 +61,10 @@ NSURL *SGMotionCanvasIn(NSDictionary *metadata) {
     id type = metadata[@"canvas.type"] ?: metadata[SGMotionHiddenCanvas @"canvas.type"];
     id address = metadata[@"canvas.url"] ?: metadata[SGMotionHiddenCanvas @"canvas.url"];
     BOOL video = [type isKindOfClass:NSString.class] && [type rangeOfString:@"video" options:NSCaseInsensitiveSearch].location != NSNotFound;
-    return video && [address isKindOfClass:NSString.class] ? [NSURL URLWithString:address] : nil;
+    if (!video || ![address isKindOfClass:NSString.class]) return nil;
+    // 9.2.6 can name the file without a scheme, which NSURLSession refuses as a bad URL.
+    if (![address containsString:@"://"]) address = [@"https://" stringByAppendingString:[address hasPrefix:@"//"] ? [address substringFromIndex:2] : address];
+    return [NSURL URLWithString:address];
 }
 
 // What the service answered for each track this launch, its Canvas's address or NSNull for none, and the
