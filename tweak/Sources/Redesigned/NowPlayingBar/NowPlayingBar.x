@@ -695,7 +695,8 @@ static void styleNowPlayingBar(UIViewController *container) {
         frame.size.height -= cut;
         if (stripAbove) frame.origin.y += cut;
     }
-    frame.size.height = MIN(frame.size.height, 80);
+    // 96: the bar's height with a music video on (device 9.2.6), whose video at y 8 to 88 ran past glass capped at 80.
+    frame.size.height = MIN(frame.size.height, 96);
     if (frame.size.height < 30 || frame.size.width < 100) return;
 
     CGFloat radius = MIN(kCardRadius, frame.size.height / 2);
