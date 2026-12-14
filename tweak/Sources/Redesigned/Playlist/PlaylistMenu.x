@@ -180,11 +180,20 @@ static NSUInteger tickShown(UICollectionView *list, NSMutableSet<NSIndexPath *> 
     return ticked;
 }
 
-static void selectAllFrom(UICollectionView *list, CGPoint start, NSUInteger ticked, NSMutableSet<NSIndexPath *> *seen) {
+// Liked Songs loads its rows a page at a time as the list nears its end (device 9.2.6: the first walk saw 84 of
+// 386), so at the end the walk waits up to 2 s for the list to grow before it stops.
+static void selectAllFrom(UICollectionView *list, CGPoint start, NSUInteger ticked, NSMutableSet<NSIndexPath *> *seen, NSUInteger waits) {
     ticked += tickShown(list, seen);
     CGFloat step = MAX(100, list.bounds.size.height * 0.8);
     CGFloat end = list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.size.height;
     if (list.contentOffset.y >= end - 1) {
+        if (waits < 10) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                [list layoutIfNeeded];
+                selectAllFrom(list, start, ticked, seen, waits + 1);
+            });
+            return;
+        }
         [list setContentOffset:start animated:NO];
         SGLog(@"redesign playlist: Select all ticked %lu of %lu rows", (unsigned long)ticked, (unsigned long)seen.count);
         return;
@@ -192,7 +201,7 @@ static void selectAllFrom(UICollectionView *list, CGPoint start, NSUInteger tick
     [list setContentOffset:CGPointMake(list.contentOffset.x, MIN(end, list.contentOffset.y + step)) animated:NO];
     [list layoutIfNeeded];
     // A turn of the run loop between screens, so the page stays live while a long list is walked.
-    dispatch_async(dispatch_get_main_queue(), ^{ selectAllFrom(list, start, ticked, seen); });
+    dispatch_async(dispatch_get_main_queue(), ^{ selectAllFrom(list, start, ticked, seen, 0); });
 }
 
 // From the top, back to where the page was once done.
@@ -200,7 +209,7 @@ static void selectAllIn(UICollectionView *list) {
     CGPoint start = list.contentOffset;
     [list setContentOffset:CGPointMake(start.x, -list.adjustedContentInset.top) animated:NO];
     [list layoutIfNeeded];
-    selectAllFrom(list, start, 0, [NSMutableSet set]);
+    selectAllFrom(list, start, 0, [NSMutableSet set], 0);
 }
 
 // Select mode's rows come in with an animation: looked for every 0.2 s, up to `tries` times.
