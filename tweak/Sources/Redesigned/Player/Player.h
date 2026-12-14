@@ -85,11 +85,16 @@ void SGRPlayerAnimatedFollowLyrics(BOOL open, BOOL animated);
 // Whether a clip is on screen or fading in, which takes the cover away; `shown` gets how much of the clip
 // is drawn now (0 to 1) and `left` how long its fade still runs. Either may be NULL.
 BOOL SGRPlayerAnimatedShowing(CGFloat *shown, NSTimeInterval *left);
+// Whether Spotify's own music video is on in the player (Switch to video), in place of the cover.
+BOOL SGRPlayerVideoShowing(void);
 
 #pragma mark - the cover (PlayerArtwork.x)
 
-// The sideways list of covers behind the player, nil until one has laid out.
+// The sideways list of covers behind the player, nil until one has laid out. With a music video on it is
+// the list that holds the video, and the two frames below are the video's.
 UIView *SGRPlayerCoverList(void);
+// PlayerField.x: the player's content list (covers, or the music video), nil until it has laid out.
+UIScrollView *SGRPlayerContentList(void);
 // The cover on screen as it is drawn, its paused shrink included, in `host`'s coordinates; CGRectNull
 // when no cover has laid out.
 CGRect SGRPlayerCoverFrameIn(UIView *host);

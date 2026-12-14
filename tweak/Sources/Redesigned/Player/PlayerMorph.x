@@ -182,7 +182,8 @@ static CGFloat screenRadius(void) {
     [UIView performWithoutAnimation:^{
         overlay.layer.sublayerTransform = CATransform3DIdentity;
         if (!self->_follows) overlay.frame = (CGRect){origin, self->_spotifyFrame.size};
-        CGRect coverInPlayer = SGRPlayerCoverFrameIn(overlay);
+        // A music video stands in for the cover in SGRPlayerCoverFrameIn, and the square cover would stretch onto it.
+        CGRect coverInPlayer = SGRPlayerVideoShowing() ? CGRectNull : SGRPlayerCoverFrameIn(overlay);
 
         overlay.layer.sublayerTransform = CATransform3DScale(CATransform3DMakeTranslation(shift.x, shift.y, 0), scale, scale, 1);
         self->_mask.frame = CGRectMake(target.x, target.y, sheet.size.width, sheet.size.height);

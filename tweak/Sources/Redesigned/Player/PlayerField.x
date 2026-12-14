@@ -202,6 +202,10 @@ static char kTrackMetadataKey;
 }
 %end
 
+UIScrollView *SGRPlayerContentList(void) {
+    return sg_coverList;
+}
+
 %hook _TtC35NowPlaying_ContentLayerPlatformImpl24AccessibleCollectionView
 - (void)layoutSubviews {
     %orig;

@@ -77,22 +77,30 @@ static UIView *showingTilt(void) {
     return nil;
 }
 
+// A music video has no cover cell: the video sits in the same list, full width, so the list stands in for both.
+static UIView *videoList(void) {
+    UIView *list = SGRPlayerVideoShowing() ? SGRPlayerContentList() : nil;
+    return list.window ? list : nil;
+}
+
 UIView *SGRPlayerCoverList(void) {
     for (UIView *v = showingTilt(); v; v = v.superview) {
         if ([v isKindOfClass:UICollectionView.class]) return v;
     }
-    return nil;
+    return videoList();
 }
 
 CGRect SGRPlayerCoverFrameIn(UIView *host) {
     UIView *tilt = showingTilt();
-    UIView *cover = coverIn(tilt);
+    UIView *cover = tilt ? coverIn(tilt) : videoList();
     // The cover's own transform is the paused shrink, which is what the eye sees it at.
     return cover && host ? [host convertRect:cover.bounds fromView:cover] : CGRectNull;
 }
 
 CGRect SGRPlayerArtworkAreaIn(UIView *host) {
     UIView *tilt = showingTilt();
+    UIView *video = tilt ? nil : videoList();
+    if (video && host) return [host convertRect:video.bounds fromView:video];
     if (!tilt || !host) return CGRectNull;
     // The band is the first view over the cover as wide as the player: the cover sits inset inside it
     // (01.txt:33-36, CoverArtCellImpl > UIView {0, 110, 402, 466.67} > UIView {24, 8, ...} > the tilt view).

@@ -89,6 +89,15 @@ jobs:
           path: out/*.ipa
           if-no-files-found: error
 
+      # The shipped dylib is stripped (FINALPACKAGE); this copy names the mod's frames in a stack sampled with Frida.
+      - uses: actions/upload-artifact@v5
+        if: inputs.flex
+        with:
+          name: symbols
+          path: tweak/.theos/obj/**/spotifyglass.dylib
+          include-hidden-files: true
+          if-no-files-found: warn
+
       - name: Upload to filebin.net
         if: inputs.upload_method != 'artifacts'
         run: |

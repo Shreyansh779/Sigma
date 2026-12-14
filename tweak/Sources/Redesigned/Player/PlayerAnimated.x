@@ -597,6 +597,10 @@ static NSString *heldBack(void) {
 
 static void playOrHold(void);
 
+BOOL SGRPlayerVideoShowing(void) {
+    return sg_videos.allObjects.count > 0;
+}
+
 static void arrived(NSString *uri, NSURL *file) {
     SGRPlayerAnimatedView *view = sg_view;
     if (!view || ![uri isEqualToString:sg_wanted]) return;
