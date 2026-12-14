@@ -154,7 +154,9 @@ static UIImage *settledCover(UIScrollView *list) {
         if (holder.bounds.size.width < kCoverMinWidth) return nil;
         for (UIView *sub in holder.subviews) {
             UIImageView *image = (UIImageView *)sub;
-            if ([sub isKindOfClass:UIImageView.class] && image.image && image.alpha > 0) return image.image;
+            // A music video's 16:9 frame sits in the same cell and is no cover (device 9.2.6, 354x194).
+            CGSize size = image.image.size;
+            if ([sub isKindOfClass:UIImageView.class] && image.image && image.alpha > 0 && fabs(size.width - size.height) < 0.1 * size.width) return image.image;
         }
         return nil;
     }
@@ -228,14 +230,18 @@ UIScrollView *SGRPlayerContentList(void) {
     NSString *track = SGURIString(state.track.URI);
     if (!track || [track isEqualToString:_track]) return;
     _track = track;
-    for (NSNumber *delay in @[@0.3, @1, @2.5]) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ publishCover(); });
-    }
+    SGRPlayerReadCoverSoon();
 }
 
 @end
 
 static SGRPlayerCoverWatcher *sg_coverWatcher;
+
+void SGRPlayerReadCoverSoon(void) {
+    for (NSNumber *delay in @[@0.3, @1, @2.5]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ publishCover(); });
+    }
+}
 
 %ctor {
     // Registered whatever the switch says: the flag rows elsewhere lock to these while it is on.

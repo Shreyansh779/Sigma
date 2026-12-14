@@ -95,6 +95,8 @@ BOOL SGRPlayerVideoShowing(void);
 UIView *SGRPlayerCoverList(void);
 // PlayerField.x: the player's content list (covers, or the music video), nil until it has laid out.
 UIScrollView *SGRPlayerContentList(void);
+// PlayerField.x: read the cover again a few times as it loads in, as after a track change (back from a music video).
+void SGRPlayerReadCoverSoon(void);
 // The cover on screen as it is drawn, its paused shrink included, in `host`'s coordinates; CGRectNull
 // when no cover has laid out.
 CGRect SGRPlayerCoverFrameIn(UIView *host);

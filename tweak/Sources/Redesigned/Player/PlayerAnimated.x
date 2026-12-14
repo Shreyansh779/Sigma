@@ -769,6 +769,7 @@ static void spotifyVideo(id owner, BOOL attached) {
         BOOL now = sg_videos.allObjects.count > 0;
         if (now == was) return;
         say(@"Spotify's own video %@ (%@)", now ? @"shows" : @"is gone", NSStringFromClass([owner class]));
+        if (!now) SGRPlayerReadCoverSoon();
         update();
     });
 }
