@@ -52,10 +52,23 @@ static NSMutableDictionary<NSURL *, NSMutableArray *> *sg_waiting;
 // A download that failed on the way (the lock screen and the player can share one, and iOS can cancel it with
 // the lock screen's request) or met a busy server is tried `retries` more times before its waiters hear nil;
 // an answer that says the file is not there is final.
+// Spotify 9.2.6 answers canvaz.scdn.co on the shared session itself and fails it as a bad URL (device 2026-12-14),
+// while Apple's clips go through: the clips get a session with no URL protocols of anyone's.
+static NSURLSession *clipSession(void) {
+    static NSURLSession *session;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSURLSessionConfiguration *configuration = NSURLSessionConfiguration.defaultSessionConfiguration;
+        configuration.protocolClasses = @[];
+        session = [NSURLSession sessionWithConfiguration:configuration];
+    });
+    return session;
+}
+
 static void download(NSURL *remote, NSURL *local, NSUInteger retries) {
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:remote];
     request.allowsConstrainedNetworkAccess = SGFlag(SGKeyMotionLowData, NO);
-    [[NSURLSession.sharedSession downloadTaskWithRequest:request completionHandler:^(NSURL *temporary, NSURLResponse *response, NSError *error) {
+    [[clipSession() downloadTaskWithRequest:request completionHandler:^(NSURL *temporary, NSURLResponse *response, NSError *error) {
         NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)response).statusCode : 0;
         // The temporary file is gone once this handler returns, so it moves before the hop to main.
         BOOL kept = temporary && status == 200 && [NSFileManager.defaultManager moveItemAtURL:temporary toURL:local error:nil];
@@ -66,7 +79,7 @@ static void download(NSURL *remote, NSURL *local, NSUInteger retries) {
             [local getResourceValue:&bytes forKey:NSURLFileSizeKey error:nil];
             SGLog(@"motion: %@ kept, %.1f MB", local.lastPathComponent, bytes.doubleValue / 1e6);
         }
-        else SGLog(@"motion: %@ not downloaded (%ld, %@)%@", remote.absoluteString, (long)status, error.localizedDescription,
+        else SGLog(@"motion: %@ not downloaded (%ld, %@ %ld)%@", remote.absoluteString, (long)status, error.domain, (long)error.code,
                    again ? @", tried again" : @"");
         dispatch_async(dispatch_get_main_queue(), ^{
             if (again) {
