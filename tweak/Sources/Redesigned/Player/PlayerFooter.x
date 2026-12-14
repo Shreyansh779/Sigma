@@ -310,7 +310,16 @@ static UIView *rowAbove(UIView *row) {
     return best;
 }
 
+static __weak UIView *sg_loweredRow;
+
+static void lowerRow(UIView *row);
+void SGRPlayerLowerFooterAgain(void) {
+    UIView *row = sg_loweredRow;
+    if (row.window) lowerRow(row);
+}
+
 static void lowerRow(UIView *row) {
+    sg_loweredRow = row;
     UIView *stack = row.superview, *player = stack.superview;
     UIWindow *window = row.window;
     if (![stack isKindOfClass:UIStackView.class] || !player || !window) return;

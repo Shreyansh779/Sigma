@@ -166,6 +166,8 @@ BOOL SGRPlayerVolumeOn(void);
 BOOL SGRPlayerPlaceVolume(UIView *stack, UIView *controls, UIView *row, CGFloat margin);
 // Again, where the footer last placed it: for the passes of the other units, and a new track.
 void SGRPlayerPlaceVolumeAgain(void);
+// PlayerFooter.x: the footer row moved down again after its stack laid out (9.2.6 puts it back), the volume row with it.
+void SGRPlayerLowerFooterAgain(void);
 // Whether `view` is that row, which the footer's layout must not take for Spotify's controls.
 BOOL SGRPlayerIsVolumeRow(UIView *view);
 // Called after any slider's setValue:animated: (PlayerFooter.x), so the row follows its hidden system slider.
