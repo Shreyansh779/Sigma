@@ -163,29 +163,36 @@ static UICollectionView *selectableList(UIView *page) {
     return (UICollectionView *)list;
 }
 
-static NSUInteger tickShown(UICollectionView *list) {
+// Each row once a walk, by its index path: screens overlap, and a row ticked on one screen did not yet read as
+// selected on the next, so the second activation unticked it (device 9.2.6: 302 of 386 ticked, the 20% overlap).
+static NSUInteger tickShown(UICollectionView *list, NSMutableSet<NSIndexPath *> *seen) {
     Class row = NSClassFromString(@"_TtC31ListUXPlatform_ListSelectionKit21SelectableContentView");
     __block NSUInteger ticked = 0;
     SGForEachView(list, ^(UIView *v) {
-        if (![v isKindOfClass:row] || !v.window || (v.accessibilityTraits & UIAccessibilityTraitSelected)) return;
-        if ([v accessibilityActivate]) ticked++;
+        if (![v isKindOfClass:row] || !v.window) return;
+        UIView *cell = v.superview;
+        while (cell && ![cell isKindOfClass:UICollectionViewCell.class]) cell = cell.superview;
+        NSIndexPath *path = cell ? [list indexPathForCell:(UICollectionViewCell *)cell] : nil;
+        if (!path || [seen containsObject:path]) return;
+        [seen addObject:path];
+        if (!(v.accessibilityTraits & UIAccessibilityTraitSelected) && [v accessibilityActivate]) ticked++;
     });
     return ticked;
 }
 
-static void selectAllFrom(UICollectionView *list, CGPoint start, NSUInteger ticked) {
-    ticked += tickShown(list);
+static void selectAllFrom(UICollectionView *list, CGPoint start, NSUInteger ticked, NSMutableSet<NSIndexPath *> *seen) {
+    ticked += tickShown(list, seen);
     CGFloat step = MAX(100, list.bounds.size.height * 0.8);
     CGFloat end = list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.size.height;
     if (list.contentOffset.y >= end - 1) {
         [list setContentOffset:start animated:NO];
-        SGLog(@"redesign playlist: Select all ticked %lu rows", (unsigned long)ticked);
+        SGLog(@"redesign playlist: Select all ticked %lu of %lu rows", (unsigned long)ticked, (unsigned long)seen.count);
         return;
     }
     [list setContentOffset:CGPointMake(list.contentOffset.x, MIN(end, list.contentOffset.y + step)) animated:NO];
     [list layoutIfNeeded];
     // A turn of the run loop between screens, so the page stays live while a long list is walked.
-    dispatch_async(dispatch_get_main_queue(), ^{ selectAllFrom(list, start, ticked); });
+    dispatch_async(dispatch_get_main_queue(), ^{ selectAllFrom(list, start, ticked, seen); });
 }
 
 // From the top, back to where the page was once done.
@@ -193,7 +200,17 @@ static void selectAllIn(UICollectionView *list) {
     CGPoint start = list.contentOffset;
     [list setContentOffset:CGPointMake(start.x, -list.adjustedContentInset.top) animated:NO];
     [list layoutIfNeeded];
-    selectAllFrom(list, start, 0);
+    selectAllFrom(list, start, 0, [NSMutableSet set]);
+}
+
+// Select mode's rows come in with an animation: looked for every 0.2 s, up to `tries` times.
+static void waitForSelectMode(UIView *page, NSUInteger tries) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UICollectionView *shown = selectableList(page);
+        if (shown) selectAllIn(shown);
+        else if (tries > 1) waitForSelectMode(page, tries - 1);
+        else SGLog(@"redesign playlist: Select all turned Select mode on, but its rows never came");
+    });
 }
 
 static void selectAll(UIView *page) {
@@ -209,10 +226,7 @@ static void selectAll(UIView *page) {
         return;
     }
     SGRActivate(pill);
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        UICollectionView *shown = selectableList(page);
-        if (shown) selectAllIn(shown);
-    });
+    waitForSelectMode(page, 10);
 }
 
 static char kSelectAllChipKey, kSelectAllInsetKey;
