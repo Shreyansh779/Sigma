@@ -16,6 +16,7 @@
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Player.h"
+#import "Shared/Player/PlayerSettings.h"
 
 // Whether the cell's content is the player's card list, remembered per content class.
 static BOOL isPlayerCard(UIView *content) {
@@ -55,6 +56,11 @@ static void collapse(UIView *cell, UIView *content, CGFloat natural) {
 // it on every one of those passes, so the main thread never got out (device 9.2.6: switching back to a video and full
 // screen froze; with no folding, test build 10, neither did). Then the cards keep their height with nothing drawn.
 static void unfold(UIView *cell, UIView *content) {
+    static BOOL logged;
+    if (!logged) {
+        logged = YES;
+        SGLog(@"redesign player: cards unfolded under a video (chip %@, video %d)", SGPlayerVideoSwitch().accessibilityLabel, SGRPlayerVideoShowing());
+    }
     if (objc_getAssociatedObject(cell, &kCollapsedKey)) {
         objc_setAssociatedObject(cell, &kCollapsedKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         content.autoresizingMask |= UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -63,13 +69,46 @@ static void unfold(UIView *cell, UIView *content) {
     if (!content.hidden) content.hidden = YES;
 }
 
+// Spotify attaches its video only once the list has settled, which it never did with the cards folded, so
+// SGRPlayerVideoShowing() alone came too late (device 9.2.6, test 13: folded 0.2 s after Switch to video, then the
+// freeze). The chip reads "Switch to audio" from the start of video mode. And whatever else sets the list's layout over
+// and over (more than 8 times in a second) unfolds the cards for as long as the track has its video chip.
+static BOOL sg_tripped;
+
+static BOOL keepUnfolded(void) {
+    if (SGRPlayerVideoShowing()) return YES;
+    UIView *chip = SGPlayerVideoSwitch();
+    if (!chip) {
+        sg_tripped = NO;
+        return NO;
+    }
+    return sg_tripped || [chip.accessibilityLabel rangeOfString:@"audio" options:NSCaseInsensitiveSearch].location != NSNotFound;
+}
+
+%hook UICollectionView
+- (void)setCollectionViewLayout:(UICollectionViewLayout *)layout animated:(BOOL)animated completion:(void (^)(BOOL))completion {
+    %orig;
+    if (sg_tripped || ![self.accessibilityIdentifier isEqualToString:@"scrolling_npv_collection_view_accessibility_identifier"]) return;
+    static CFTimeInterval first;
+    static NSUInteger count;
+    CFTimeInterval now = CACurrentMediaTime();
+    if (now - first > 1) {
+        first = now;
+        count = 0;
+    }
+    if (++count <= 8) return;
+    sg_tripped = YES;
+    SGLog(@"redesign player: the list's layout was set %lu times in a second, cards unfolded (chip %@)", (unsigned long)count, SGPlayerVideoSwitch().accessibilityLabel);
+}
+%end
+
 %hook _TtC12Element_List18CollectionViewCell
 - (UICollectionViewLayoutAttributes *)preferredLayoutAttributesFittingAttributes:(UICollectionViewLayoutAttributes *)attributes {
     UICollectionViewLayoutAttributes *result = %orig;
     UIView *cell = (UIView *)self;
     UIView *content = cell.subviews.firstObject;
     if (!content || !isPlayerCard(content)) return result;
-    if (SGRPlayerVideoShowing()) {
+    if (keepUnfolded()) {
         unfold(cell, content);
         return result;
     }
@@ -93,7 +132,7 @@ static void unfold(UIView *cell, UIView *content) {
     NSNumber *natural = objc_getAssociatedObject(self, &kCollapsedKey);
     UIView *content = ((UIView *)self).subviews.firstObject;
     if (!natural || !content) return;
-    if (SGRPlayerVideoShowing()) unfold((UIView *)self, content);
+    if (keepUnfolded()) unfold((UIView *)self, content);
     else collapse((UIView *)self, content, natural.doubleValue);
 }
 
