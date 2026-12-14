@@ -140,10 +140,11 @@ cyan -i "$IN" -o "$OUT" -f "${FILES[@]}" -l "$ROOT/out/.injection.plist" ${BUNDL
 rm -f "$ROOT/out/.injection.plist"
 
 if [ "$WITH_FLEX" = 1 ]; then
-  # Without it the gadget waits at launch for frida to attach.
+  # Without it the gadget waits at launch for frida to attach; "required" keeps it from writing code, which
+  # iOS 27 stops at launch (SIGTRAP inside the gadget) when no debugger has enabled it.
   CONF="$(mktemp -d)"
   mkdir -p "$CONF/${APP_DIR}Frameworks"
-  printf '{"interaction":{"type":"listen","address":"127.0.0.1","port":27042,"on_load":"resume"}}' > "$CONF/${APP_DIR}Frameworks/FridaGadget.config"
+  printf '{"interaction":{"type":"listen","address":"127.0.0.1","port":27042,"on_load":"resume"},"code_signing":"required"}' > "$CONF/${APP_DIR}Frameworks/FridaGadget.config"
   OUT_ABS="$(cd "$(dirname "$OUT")" && pwd)/$(basename "$OUT")"
   (cd "$CONF" && zip -q "$OUT_ABS" "${APP_DIR}Frameworks/FridaGadget.config")
   rm -rf "$CONF"
