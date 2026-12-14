@@ -29,49 +29,64 @@ unzip -q "$OUT" "${APP_DIR}Assets.car" "${APP_DIR}Info.plist" -d "$WORK"
 CAR="$WORK/${APP_DIR}Assets.car"
 PLIST="$WORK/${APP_DIR}Info.plist"
 
-xcrun clang -fobjc-arc -framework Foundation -F/System/Library/PrivateFrameworks -framework CoreUI -lcompression \
-  "$ROOT/scripts/car-tool.m" -o "$WORK/car-tool" 2>/dev/null || skip "car-tool did not build"
-"$WORK/car-tool" svg "$CAR" AppIcon_Assets/Logo "$WORK/Logo.svg" || skip "no logo in Spotify's icon"
-
-NAMES=()
+# ICON_CACHE (CI): the compiled catalog and pictures depend only on the IPA, icons/ and these scripts, so a
+# directory keyed on them is filled once and read back after; Info.plist, renamed by cyan per build, is edited each time.
 PREVIEWS="$WORK/${APP_DIR}SGAppIconPreviews"
-mkdir -p "$PREVIEWS" "$WORK/art"
-for TEMPLATE in "$ROOT"/icons/*.icon; do
-  NAME="$(basename "$TEMPLATE" .icon)"
-  cp -R "$TEMPLATE" "$WORK/art/$NAME.icon"
-  mkdir -p "$WORK/art/$NAME.icon/Assets"
-  cp "$WORK/Logo.svg" "$WORK/art/$NAME.icon/Assets/Logo.svg"
-  "$ICTOOL" "$WORK/art/$NAME.icon" --export-image --output-file "$PREVIEWS/$NAME.png" --platform iOS \
-    --rendition Default --width 60 --height 60 --scale 3 >/dev/null 2>&1 || skip "ictool could not draw $NAME"
-  [ "$NAME" = Spotify ] || NAMES+=("$NAME")
-done
+if [ -n "${ICON_CACHE:-}" ] && [ -f "$ICON_CACHE/Assets.car" ]; then
+  cp "$ICON_CACHE/Assets.car" "$CAR"
+  mkdir -p "$PREVIEWS" && cp "$ICON_CACHE"/previews/*.png "$PREVIEWS/"
+  source "$ICON_CACHE/names.sh"
+  echo "    from the cache"
+else
+  xcrun clang -fobjc-arc -framework Foundation -F/System/Library/PrivateFrameworks -framework CoreUI -lcompression \
+    "$ROOT/scripts/car-tool.m" -o "$WORK/car-tool" 2>/dev/null || skip "car-tool did not build"
+  "$WORK/car-tool" svg "$CAR" AppIcon_Assets/Logo "$WORK/Logo.svg" || skip "no logo in Spotify's icon"
 
-# An asset's identifier in the catalog is a hash of its name, and one already taken by Spotify's makes
-# car-tool refuse (exit 3), so the icons are compiled again under a suffix until none collides. The keys
-# of CFBundleAlternateIcons, the names the app asks for, stay SGAppIcon<Name> whatever the suffix.
-MERGED=0
-for SUFFIX in "" 2 3 4 5 6 7 8; do
-  rm -rf "$WORK/src" "$WORK/car" && mkdir -p "$WORK/src" "$WORK/car"
-  ARGS=()
-  for NAME in "${NAMES[@]}"; do
-    cp -R "$WORK/art/$NAME.icon" "$WORK/src/SGAppIcon$NAME$SUFFIX.icon"
-    ARGS+=("$WORK/src/SGAppIcon$NAME$SUFFIX.icon" --alternate-app-icon "SGAppIcon$NAME$SUFFIX")
+  NAMES=()
+  mkdir -p "$PREVIEWS" "$WORK/art"
+  for TEMPLATE in "$ROOT"/icons/*.icon; do
+    NAME="$(basename "$TEMPLATE" .icon)"
+    cp -R "$TEMPLATE" "$WORK/art/$NAME.icon"
+    mkdir -p "$WORK/art/$NAME.icon/Assets"
+    cp "$WORK/Logo.svg" "$WORK/art/$NAME.icon/Assets/Logo.svg"
+    "$ICTOOL" "$WORK/art/$NAME.icon" --export-image --output-file "$PREVIEWS/$NAME.png" --platform iOS \
+      --rendition Default --width 60 --height 60 --scale 3 >/dev/null 2>&1 || skip "ictool could not draw $NAME"
+    [ "$NAME" = Spotify ] || NAMES+=("$NAME")
   done
-  xcrun actool "${ARGS[@]}" --compile "$WORK/car" --platform iphoneos --minimum-deployment-target 26.0 \
-    --target-device iphone --target-device ipad --include-all-app-icons --output-format human-readable-text > "$WORK/actool.log" 2>&1 \
-    && [ -f "$WORK/car/Assets.car" ] || { cat "$WORK/actool.log" >&2; skip "actool failed"; }
-  cp "$CAR" "$WORK/merged.car"
-  STATUS=0
-  "$WORK/car-tool" merge "$WORK/merged.car" "$WORK/car/Assets.car" >/dev/null || STATUS=$?
-  [ "$STATUS" = 3 ] && continue
-  [ "$STATUS" = 0 ] || skip "car-tool could not merge the icons"
-  MERGED=1
-  break
-done
-[ "$MERGED" = 1 ] || skip "every name collided with one of Spotify's"
-xcrun assetutil -U "$WORK/merged.car" -o "$WORK/indexed.car" >/dev/null
-xcrun assetutil -Z "$WORK/indexed.car" >/dev/null || skip "the merged catalog did not validate"
-mv "$WORK/indexed.car" "$CAR"
+
+  # An asset's identifier in the catalog is a hash of its name, and one already taken by Spotify's makes
+  # car-tool refuse (exit 3), so the icons are compiled again under a suffix until none collides. The keys
+  # of CFBundleAlternateIcons, the names the app asks for, stay SGAppIcon<Name> whatever the suffix.
+  MERGED=0
+  for SUFFIX in "" 2 3 4 5 6 7 8; do
+    rm -rf "$WORK/src" "$WORK/car" && mkdir -p "$WORK/src" "$WORK/car"
+    ARGS=()
+    for NAME in "${NAMES[@]}"; do
+      cp -R "$WORK/art/$NAME.icon" "$WORK/src/SGAppIcon$NAME$SUFFIX.icon"
+      ARGS+=("$WORK/src/SGAppIcon$NAME$SUFFIX.icon" --alternate-app-icon "SGAppIcon$NAME$SUFFIX")
+    done
+    xcrun actool "${ARGS[@]}" --compile "$WORK/car" --platform iphoneos --minimum-deployment-target 26.0 \
+      --target-device iphone --target-device ipad --include-all-app-icons --output-format human-readable-text > "$WORK/actool.log" 2>&1 \
+      && [ -f "$WORK/car/Assets.car" ] || { cat "$WORK/actool.log" >&2; skip "actool failed"; }
+    cp "$CAR" "$WORK/merged.car"
+    STATUS=0
+    "$WORK/car-tool" merge "$WORK/merged.car" "$WORK/car/Assets.car" >/dev/null || STATUS=$?
+    [ "$STATUS" = 3 ] && continue
+    [ "$STATUS" = 0 ] || skip "car-tool could not merge the icons"
+    MERGED=1
+    break
+  done
+  [ "$MERGED" = 1 ] || skip "every name collided with one of Spotify's"
+  xcrun assetutil -U "$WORK/merged.car" -o "$WORK/indexed.car" >/dev/null
+  xcrun assetutil -Z "$WORK/indexed.car" >/dev/null || skip "the merged catalog did not validate"
+  mv "$WORK/indexed.car" "$CAR"
+  if [ -n "${ICON_CACHE:-}" ]; then
+    mkdir -p "$ICON_CACHE/previews"
+    cp "$CAR" "$ICON_CACHE/Assets.car"
+    cp "$PREVIEWS"/*.png "$ICON_CACHE/previews/"
+    declare -p SUFFIX NAMES > "$ICON_CACHE/names.sh"
+  fi
+fi
 
 python3 - "$PLIST" "$SUFFIX" "${NAMES[@]}" <<'EOF'
 import plistlib, sys

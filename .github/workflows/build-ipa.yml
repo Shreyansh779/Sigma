@@ -39,6 +39,9 @@ jobs:
           submodules: recursive
 
       - name: Install tools
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
         run: |
           brew install make dpkg ldid
           python3 -m pip install --break-system-packages git+https://github.com/asdfzxcvbn/pyzule-rw.git
@@ -85,7 +88,23 @@ jobs:
           path: tweak/Sources/Shared/Flags/SGFlagList.m
           key: flags-${{ env.IPA_SHA }}-${{ hashFiles('scripts/extract-flags.py') }}
 
+      # Theos builds its Swift support tools on every clean build; they change only with Theos and Xcode.
+      - name: Key the Swift support tools
+        run: echo "SWIFT_SUPPORT_KEY=$(git -C theos rev-parse HEAD:vendor/swift-support)-$(xcrun swift --version 2>&1 | shasum | cut -c1-12)" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: theos/vendor/swift-support/.theos_build
+          key: swift-support-${{ env.SWIFT_SUPPORT_KEY }}
+
+      # The compiled icon catalog depends only on the IPA, icons/ and the scripts that make it (app-icons.sh reads ICON_CACHE).
+      - uses: actions/cache@v4
+        with:
+          path: out/icon-cache
+          key: icons-${{ env.IPA_SHA }}-${{ hashFiles('icons/**', 'scripts/app-icons.sh', 'scripts/car-tool.m') }}
+
       - name: Build
+        env:
+          ICON_CACHE: ${{ github.workspace }}/out/icon-cache
         run: |
           if [ "${{ inputs.flex }}" = "true" ]; then make build; else make release; fi
 
