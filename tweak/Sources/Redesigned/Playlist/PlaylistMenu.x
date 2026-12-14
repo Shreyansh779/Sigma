@@ -304,31 +304,6 @@ static UIButton *selectAllChip(UIView *row) {
 }
 %end
 
-#pragma mark - the Select mode bar
-
-// Select mode's bar (Add to playlist, Add to queue, Remove) is pinned where Spotify keeps it clear of its own now playing
-// bar, which sits over the tab bar. The redesign's now playing bar is in the tab bar's row, so that left a band of black
-// under the bar (device 9.2.6: bar at y 671, the tab bar at 791). Moved down to just over the tab bar, by a transform so
-// Spotify's own layout of it stays as it is.
-static char kTabsKey;
-
-%hook _TtC42ListUXPlatformConsumers_DefaultToolbarImpl30SecondaryToolbarPinnedChipHost
-- (void)layoutSubviews {
-    %orig;
-    UIView *host = (UIView *)self;
-    UIView *container = host.superview.superview.superview;
-    UIWindow *window = host.window;
-    if (!container.superview || !window || fabs(container.bounds.size.height - host.bounds.size.height) > 1) return;
-    UIView *tabs = SGRFindByIdentifier(window, @"elements-tabs-view-identifier", &kTabsKey);
-    CGFloat limit = window.bounds.size.height - window.safeAreaInsets.bottom;
-    if (tabs.window) limit = MIN(limit, [tabs convertRect:tabs.bounds toView:nil].origin.y);
-    // The bar's bottom as Spotify lays it out, before the transform: its center is not moved by one.
-    CGFloat bottom = [container.superview convertPoint:CGPointMake(0, container.center.y + container.bounds.size.height / 2) toView:nil].y;
-    CGFloat shift = MAX(0, limit - 8 - bottom);
-    if (fabs(container.transform.ty - shift) > 0.5) container.transform = CGAffineTransformMakeTranslation(0, shift);
-}
-%end
-
 #pragma mark - the block on the sheet
 
 // One row: a glyph, a word, and the whole width of the sheet to be tapped on. Spotify's own rows are drawn
@@ -583,6 +558,5 @@ static void install(UIViewController *menu) {
 %ctor {
     if (!SGRedesignedUI()) return;
     %init;
-    SGRequireClasses(@[@"_TtC24ContextMenu_InternalImpl25ContextMenuViewController", @"_TtC12Toolbar_Core25ToolbarChipCollectionView",
-                         @"_TtC42ListUXPlatformConsumers_DefaultToolbarImpl30SecondaryToolbarPinnedChipHost"]);
+    SGRequireClasses(@[@"_TtC24ContextMenu_InternalImpl25ContextMenuViewController", @"_TtC12Toolbar_Core25ToolbarChipCollectionView"]);
 }
