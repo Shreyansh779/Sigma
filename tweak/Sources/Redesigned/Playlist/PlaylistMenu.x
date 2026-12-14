@@ -184,9 +184,14 @@ static NSUInteger tickShown(UICollectionView *list, NSMutableSet<NSIndexPath *> 
 
 // Liked Songs loads its rows a page at a time as the list nears its end (device 9.2.6: the first walk saw 84 of
 // 386), so at the end the walk waits up to 2 s for the list to grow before it stops.
+// One walk at a time: a second tap while one runs started another with its own record of what it had ticked, and the
+// two activated the same rows, unticking them.
+static BOOL sg_selectingAll;
+
 static void selectAllFrom(UICollectionView *list, CGPoint start, NSUInteger ticked, NSMutableSet<NSIndexPath *> *seen, NSUInteger waits) {
     // A finger on the list ends the walk where it is: stepping on pulled the list back down under it (device 9.2.6).
     if (list.isTracking || list.isDragging || list.isDecelerating) {
+        sg_selectingAll = NO;
         SGLog(@"redesign playlist: Select all stopped by a touch, %lu of %lu rows ticked", (unsigned long)ticked, (unsigned long)seen.count);
         return;
     }
@@ -202,6 +207,7 @@ static void selectAllFrom(UICollectionView *list, CGPoint start, NSUInteger tick
             return;
         }
         [list setContentOffset:start animated:NO];
+        sg_selectingAll = NO;
         SGLog(@"redesign playlist: Select all ticked %lu of %lu rows", (unsigned long)ticked, (unsigned long)seen.count);
         return;
     }
@@ -225,13 +231,21 @@ static void waitForSelectMode(UIView *page, NSUInteger tries) {
         UICollectionView *shown = selectableList(page);
         if (shown) selectAllIn(shown);
         else if (tries > 1) waitForSelectMode(page, tries - 1);
-        else SGLog(@"redesign playlist: Select all turned Select mode on, but its rows never came");
+        else {
+            sg_selectingAll = NO;
+            SGLog(@"redesign playlist: Select all turned Select mode on, but its rows never came");
+        }
     });
 }
 
 static void selectAll(UIView *page) {
+    if (sg_selectingAll) {
+        SGLog(@"redesign playlist: Select all already running, tap ignored");
+        return;
+    }
     UICollectionView *list = selectableList(page);
     if (list) {
+        sg_selectingAll = YES;
         selectAllIn(list);
         return;
     }
@@ -241,6 +255,7 @@ static void selectAll(UIView *page) {
         SGLog(@"redesign playlist: Select all found neither Select mode nor its pill");
         return;
     }
+    sg_selectingAll = YES;
     SGRActivate(pill);
     waitForSelectMode(page, 10);
 }
