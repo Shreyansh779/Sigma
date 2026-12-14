@@ -1279,8 +1279,10 @@ static void readHeat(void) {
     // a prepare-only Sing stage (its output processor is NULL; only prepare runs). Lyric sync comes from Sing's
     // own SPTPlayerState position hooks below; there is no speed own-clock for a lead reader to feed.
     static const SGAudioProcessor processor = {prepareSing, NULL};
-    // 9.2.6 mixes at the hardware's 48 kHz, which the model does not take; 9.1.90 mixed at 44.1 kHz. Read at launch.
-    if (SGSingOn()) SGAudioPipelineRequestRate(kSGSingRate);
+    // 9.2.6 mixes at the hardware's 48 kHz, which the model does not take; 9.1.90 mixed at 44.1 kHz, which is what
+    // Spotify's songs are. Asked whatever the switch, since the mix is set when Spotify's output is, before Karaoke
+    // may be turned on.
+    SGAudioPipelineRequestRate(kSGSingRate);
     sg_outputReachable = SGAudioPipelineRegister(SGAudioStageSing, &processor);
     SGPipelineSetSingRenderer(singRender);
     if (!sg_outputReachable) SGLog(@"sing: Spotify's output cannot be watched, Sing cannot read its format");
