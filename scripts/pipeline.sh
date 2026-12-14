@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the spotifyglass tweak and injects it (plus FLEX) into a decrypted Spotify IPA.
+# Builds the spotifyglass tweak and injects it (plus FLEX and Frida's gadget) into a decrypted Spotify IPA.
 #
 #   scripts/pipeline.sh <decrypted.ipa> [-o out.ipa] [--no-flex] [--install] [--name N] [--icon P.png]   (or: make build / make install)
 #
@@ -88,6 +88,22 @@ echo "    $TWEAK_DEB"
 FILES=("$TWEAK_DEB")
 [ "$WITH_FLEX" = 1 ] && FILES+=("$FLEX_DEB")
 
+# FLEX builds are the debugging ones, so Frida's gadget rides along with FLEX: it listens on the phone's
+# 127.0.0.1:27042 without holding the launch (FridaGadget.config, added after cyan), for frida over USB.
+FRIDA_VERSION=17.31.1
+FRIDA_GADGET="$ROOT/out/FridaGadget-$FRIDA_VERSION.dylib"
+if [ "$WITH_FLEX" = 1 ]; then
+  if [ ! -f "$FRIDA_GADGET" ]; then
+    echo "==> fetching Frida's gadget $FRIDA_VERSION"
+    curl -fsSL "https://github.com/frida/frida/releases/download/$FRIDA_VERSION/frida-gadget-$FRIDA_VERSION-ios-universal.dylib.xz" \
+      | python3 -c 'import lzma,sys; sys.stdout.buffer.write(lzma.decompress(sys.stdin.buffer.read()))' > "$FRIDA_GADGET.part"
+    mv "$FRIDA_GADGET.part" "$FRIDA_GADGET"
+  fi
+  mkdir -p "$ROOT/out/frida"
+  cp "$FRIDA_GADGET" "$ROOT/out/frida/FridaGadget.dylib"
+  FILES+=("$ROOT/out/frida/FridaGadget.dylib")
+fi
+
 # Spotify's widget reads what the app writes through App Group suites the re-signed IPA is not entitled
 # to, and Siri reads the login from a keychain group it is not entitled to either; this dylib, loaded by
 # the app and its extensions, puts them all on groups the signature does have.
@@ -122,6 +138,16 @@ python3 "$ROOT/scripts/merge-local-network-plist.py" "$ROOT/out/.info.plist" \
 rm -f "$ROOT/out/.info.plist"
 cyan -i "$IN" -o "$OUT" -f "${FILES[@]}" -l "$ROOT/out/.injection.plist" ${BUNDLE_ID:+-b "$BUNDLE_ID"} ${NAME:+-n "$NAME"} ${ICON:+-k "$ICON"} -w -s --overwrite
 rm -f "$ROOT/out/.injection.plist"
+
+if [ "$WITH_FLEX" = 1 ]; then
+  # Without it the gadget waits at launch for frida to attach.
+  CONF="$(mktemp -d)"
+  mkdir -p "$CONF/${APP_DIR}Frameworks"
+  printf '{"interaction":{"type":"listen","address":"127.0.0.1","port":27042,"on_load":"resume"}}' > "$CONF/${APP_DIR}Frameworks/FridaGadget.config"
+  OUT_ABS="$(cd "$(dirname "$OUT")" && pwd)/$(basename "$OUT")"
+  (cd "$CONF" && zip -q "$OUT_ABS" "${APP_DIR}Frameworks/FridaGadget.config")
+  rm -rf "$CONF"
+fi
 
 # The widget reads the App Group suites; Siri (IntentsExtension) and the notification service sign in
 # with the credentials the app keeps in the keychain (extension/AppGroups/AppGroups.m, issue #60).
