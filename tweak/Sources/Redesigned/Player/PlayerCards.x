@@ -75,12 +75,14 @@ static void unfold(UIView *cell, UIView *content) {
 // and over (more than 8 times in a second) unfolds the cards for as long as the track has its video chip.
 static BOOL sg_tripped;
 
+// The chip decides whenever it is on screen: Spotify keeps its video attached after Switch to audio (device 9.2.6, the
+// log: "video shows" with the cover up), which left a card unfolded over the bottom of the player. Without the chip (full
+// screen) the attached video does.
 static BOOL keepUnfolded(void) {
-    if (SGRPlayerVideoShowing()) return YES;
     UIView *chip = SGPlayerVideoSwitch();
     if (!chip) {
         sg_tripped = NO;
-        return NO;
+        return SGRPlayerVideoShowing();
     }
     return sg_tripped || [chip.accessibilityLabel rangeOfString:@"audio" options:NSCaseInsensitiveSearch].location != NSNotFound;
 }
