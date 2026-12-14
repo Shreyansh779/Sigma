@@ -153,10 +153,10 @@ static UIImage *settledCover(UIScrollView *list) {
         UIView *holder = SGRFindByIdentifier(cell, @"Encore.ImageView", &kCoverImageKey);
         if (holder.bounds.size.width < kCoverMinWidth) return nil;
         for (UIView *sub in holder.subviews) {
-            UIImageView *image = (UIImageView *)sub;
+            if (![sub isKindOfClass:UIImageView.class]) continue;
+            UIImage *image = ((UIImageView *)sub).image;
             // A music video's 16:9 frame sits in the same cell and is no cover (device 9.2.6, 354x194).
-            CGSize size = image.image.size;
-            if ([sub isKindOfClass:UIImageView.class] && image.image && image.alpha > 0 && fabs(size.width - size.height) < 0.1 * size.width) return image.image;
+            if (image && sub.alpha > 0 && fabs(image.size.width - image.size.height) < 0.1 * image.size.width) return image;
         }
         return nil;
     }

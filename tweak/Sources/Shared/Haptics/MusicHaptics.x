@@ -308,8 +308,20 @@ static BOOL startEngine(void) {
     return YES;
 }
 
+// A player on an engine that stopped on its own (reported to the handler, not yet read) raises rather than
+// failing (crash, device 9.2.6): the engine is then marked stopped and started again on the next event.
+static BOOL rumbleCall(void (^call)(void)) {
+    @try {
+        call();
+        return YES;
+    } @catch (NSException *exception) {
+        atomic_store(&sg_engineStopped, true);
+        return NO;
+    }
+}
+
 static void stopEngine(void) {
-    [sg_rumble stopAtTime:CHHapticTimeImmediate error:nil];
+    rumbleCall(^{ [sg_rumble stopAtTime:CHHapticTimeImmediate error:nil]; });
     sg_rumble = nil;
     sg_rumbling = NO;
     if (sg_engineRunning) [sg_engine stopWithCompletionHandler:nil];
@@ -383,7 +395,7 @@ static void playPreview(BOOL rumbles) {
 
 static void stopRumble(NSTimeInterval at) {
     if (!sg_rumbling) return;
-    [sg_rumble stopAtTime:at error:nil];
+    rumbleCall(^{ [sg_rumble stopAtTime:at error:nil]; });
     sg_rumbling = NO;
 }
 
@@ -426,8 +438,14 @@ static void playLevel(const SGMusicEvent *event) {
         [[CHHapticDynamicParameter alloc] initWithParameterID:CHHapticDynamicParameterIDHapticSharpnessControl value:event->sharpness relativeTime:0],
     ];
     if (!sg_rumbling) {
-        [sg_rumble sendParameters:controls atTime:CHHapticTimeImmediate error:nil];
-        if (![sg_rumble startAtTime:at error:&error]) {
+        __block BOOL started = NO;
+        __block NSError *startError = nil;
+        rumbleCall(^{
+            [sg_rumble sendParameters:controls atTime:CHHapticTimeImmediate error:nil];
+            started = [sg_rumble startAtTime:at error:&startError];
+        });
+        error = startError;
+        if (!started) {
             static int logged;
             if (logged++ < 3) SGLog(@"music haptics: the rumble did not start: %@", error);
             sg_rumble = nil;
@@ -435,7 +453,7 @@ static void playLevel(const SGMusicEvent *event) {
         }
         sg_rumbling = YES;
     } else {
-        [sg_rumble sendParameters:controls atTime:at error:nil];
+        rumbleCall(^{ [sg_rumble sendParameters:controls atTime:at error:nil]; });
     }
     sg_rumbleSentAt = heard;
     sg_rumbleSent = level;
