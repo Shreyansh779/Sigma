@@ -72,22 +72,22 @@ static void readLight(NSURL *file, void (^done)(float light)) {
     }
 }
 
-// Where a fit clip of shape `aspect` (width / height) sits in `bounds`: whole, centred across, its top kFitTop of
-// the way down (as high as it must be to end on screen), so it ends behind the title rather than under the controls.
-static const CGFloat kFitTop = 0.15f;
+// Where a fit clip of shape `aspect` (width / height) sits in `bounds`: whole, centred across, from the top of the
+// screen as Apple Music lays it, so a 3:4 cover ends above the title with none of it faded or behind it.
+static const CGFloat kFitTop = 0;
 static CGRect fitted(CGSize bounds, CGFloat aspect) {
     CGFloat width = MIN(bounds.width, bounds.height * aspect), height = width / aspect;
     return CGRectMake((bounds.width - width) / 2, MAX(0, MIN(bounds.height * kFitTop, bounds.height - height)), width, height);
 }
 
 // A view backed by an AVPlayerLayer, so the layer tracks the view's bounds with no layout code of its own. A fit
-// clip (`aspect` set, its width / height) is laid at `fitted` with its top and bottom edges faded out over kFeather
-// of its height, so it runs into the fill carrying its edge out (SGRClipFill) with no line between picture and blur.
+// clip (`aspect` set, its width / height) is laid at `fitted` with its bottom edge faded out over kFeather of its
+// height, so it runs into the fill carrying its edge out (SGRClipFill) with no line between picture and blur.
 @interface SGRClipVideo : UIView
 @property (nonatomic) CGFloat aspect;
 @end
 @implementation SGRClipVideo
-static const CGFloat kFeather = 0.08f;
+static const CGFloat kFeather = 0.04f;
 + (Class)layerClass { return AVPlayerLayer.class; }
 - (void)layoutSubviews {
     [super layoutSubviews];
@@ -101,8 +101,8 @@ static const CGFloat kFeather = 0.08f;
     if (!mask) {
         mask = [CAGradientLayer layer];
         id clear = (id)UIColor.clearColor.CGColor, solid = (id)UIColor.blackColor.CGColor;
-        mask.colors = @[clear, solid, solid, clear];
-        mask.locations = @[@0, @(kFeather), @(1 - kFeather), @1];
+        mask.colors = @[solid, solid, clear];
+        mask.locations = @[@0, @(1 - kFeather), @1];
         self.layer.mask = mask;
     }
     mask.frame = self.bounds;
