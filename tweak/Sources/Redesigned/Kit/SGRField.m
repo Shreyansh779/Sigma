@@ -163,6 +163,7 @@ static NSDictionary *noActions(void) {
     [CATransaction setDisableActions:YES];
     _fluidLayer.hidden = !_fluid || covered;
     [CATransaction commit];
+    [self updateMotion];
 }
 
 - (void)watch {
@@ -192,7 +193,8 @@ static NSDictionary *noActions(void) {
     BOOL front = UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
     BOOL may = self.window && front && !SGRPlayerIsTransitioning() && !SGRReduceMotion()
             && !NSProcessInfo.processInfo.lowPowerModeEnabled && !_motionHeld;
-    _fluidLayer.moving = may && _fluid;
+    // Under an Animated artwork clip the field is hidden, and its copies stop turning rather than turn unseen.
+    _fluidLayer.moving = may && _fluid && !_covered;
     BOOL moving = may && _flows && !_flow.hidden;
     if (!_flow || moving == _flow.moving) return;
     _flow.moving = moving;
