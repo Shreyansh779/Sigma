@@ -215,47 +215,71 @@ static void selectAll(UIView *page) {
     });
 }
 
-static char kSelectAllButtonKey;
+static char kSelectAllChipKey, kSelectAllInsetKey;
 
 @interface SGRSelectAllTarget : NSObject
-@property (nonatomic, weak) UIView *page;
+@property (nonatomic, weak) UIView *row;   // the page is looked up at the tap: the row may not be in it yet when made
 @end
 
 @implementation SGRSelectAllTarget
 - (void)sgr_tapped {
-    if (self.page) selectAll(self.page);
+    UIView *page = SGRPlaylistPageOf(self.row);
+    if (page) selectAll(page);
 }
 @end
 
-void SGRPlaylistPinSelectAll(UIView *page, BOOL shown) {
-    if (!page) return;
-    UIButton *button = objc_getAssociatedObject(page, &kSelectAllButtonKey);
-    if (!button && !shown) return;
-    if (!button) {
-        UIButtonConfiguration *config = nil;
-        if (@available(iOS 26.0, *)) config = [UIButtonConfiguration glassButtonConfiguration];
-        else config = [UIButtonConfiguration grayButtonConfiguration];
-        config.image = [UIImage systemImageNamed:@"checklist"];
-        config.baseForegroundColor = SGRPrimary();
-        config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-        button = [UIButton buttonWithConfiguration:config primaryAction:nil];
-        button.accessibilityLabel = @"Select All";
-        SGRSelectAllTarget *target = [SGRSelectAllTarget new];
-        target.page = page;
-        objc_setAssociatedObject(button, &kSelectAllButtonKey, target, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        [button addTarget:target action:@selector(sgr_tapped) forControlEvents:UIControlEventTouchUpInside];
-        objc_setAssociatedObject(page, &kSelectAllButtonKey, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    if (button.superview != page) [page addSubview:button];
-    else if (page.subviews.lastObject != button) [page bringSubviewToFront:button];
-    if (button.hidden == shown) button.hidden = !shown;
-    // Where the pinned ⋯ goes (SGRPinnedMore): level with the back button, measured in the window.
-    UIWindow *window = page.window;
-    if (!window) return;
-    CGFloat side = SGRGlassCircleSize;
-    CGRect frame = [page convertRect:CGRectMake(window.bounds.size.width - 16 - side, window.safeAreaInsets.top, side, side) fromView:nil];
-    if (!CGRectEqualToRect(button.frame, frame)) button.frame = frame;
+// Spotify's chips over the list (Add, Filter, Video, Sort, Select) are cells of a ToolbarChipCollectionView filled
+// from Swift, so a chip of the mod's own cannot be one of them. Select All is a chip of the same size and glass
+// placed after the last of them, in the room a trailing inset makes, so it scrolls with the row. Only on a row that
+// has Spotify's Select (device 9.2.6, Liked Songs: cells 32 tall, 8 apart).
+static UIButton *selectAllChip(UIView *row) {
+    UIButtonConfiguration *config = nil;
+    if (@available(iOS 26.0, *)) config = [UIButtonConfiguration glassButtonConfiguration];
+    else config = [UIButtonConfiguration grayButtonConfiguration];
+    config.title = @"Select All";
+    config.image = [UIImage systemImageNamed:@"checklist" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold]];
+    config.imagePadding = 6;
+    config.contentInsets = NSDirectionalEdgeInsetsMake(0, 12, 0, 14);
+    config.baseForegroundColor = SGRPrimary();
+    config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    config.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *attributes) {
+        NSMutableDictionary *next = [attributes mutableCopy];
+        next[NSFontAttributeName] = [UIFont systemFontOfSize:14 weight:UIFontWeightBold];
+        return next;
+    };
+    UIButton *chip = [UIButton buttonWithConfiguration:config primaryAction:nil];
+    SGRSelectAllTarget *target = [SGRSelectAllTarget new];
+    target.row = row;
+    objc_setAssociatedObject(chip, &kSelectAllChipKey, target, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [chip addTarget:target action:@selector(sgr_tapped) forControlEvents:UIControlEventTouchUpInside];
+    return chip;
 }
+
+%hook _TtC12Toolbar_Core25ToolbarChipCollectionView
+- (void)layoutSubviews {
+    %orig;
+    UICollectionView *row = (UICollectionView *)self;
+    UIButton *chip = objc_getAssociatedObject(row, &kSelectAllChipKey);
+    if (!chip) {
+        if (!SGRFindByIdentifier(row, kSelectPillIdentifier, NULL)) return;
+        chip = selectAllChip(row);
+        objc_setAssociatedObject(row, &kSelectAllChipKey, chip, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(row, &kSelectAllInsetKey, @(row.contentInset.right), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        SGLog(@"redesign playlist: Select All chip after Spotify's chips");
+    }
+    if (chip.superview != row) [row addSubview:chip];
+    CGFloat height = row.bounds.size.height, gap = 8;
+    CGSize size = [chip sizeThatFits:CGSizeMake(CGFLOAT_MAX, height)];
+    CGRect frame = CGRectMake(row.contentSize.width + gap, 0, ceil(size.width), height);
+    if (!CGRectEqualToRect(chip.frame, frame)) chip.frame = frame;
+    UIEdgeInsets inset = row.contentInset;
+    CGFloat right = [objc_getAssociatedObject(row, &kSelectAllInsetKey) doubleValue] + gap + frame.size.width;
+    if (fabs(inset.right - right) > 0.5) {
+        inset.right = right;
+        row.contentInset = inset;
+    }
+}
+%end
 
 #pragma mark - the block on the sheet
 
@@ -511,5 +535,5 @@ static void install(UIViewController *menu) {
 %ctor {
     if (!SGRedesignedUI()) return;
     %init;
-    SGRequireClasses(@[@"_TtC24ContextMenu_InternalImpl25ContextMenuViewController"]);
+    SGRequireClasses(@[@"_TtC24ContextMenu_InternalImpl25ContextMenuViewController", @"_TtC12Toolbar_Core25ToolbarChipCollectionView"]);
 }
