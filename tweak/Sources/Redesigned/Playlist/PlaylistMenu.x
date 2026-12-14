@@ -185,6 +185,11 @@ static NSUInteger tickShown(UICollectionView *list, NSMutableSet<NSIndexPath *> 
 // Liked Songs loads its rows a page at a time as the list nears its end (device 9.2.6: the first walk saw 84 of
 // 386), so at the end the walk waits up to 2 s for the list to grow before it stops.
 static void selectAllFrom(UICollectionView *list, CGPoint start, NSUInteger ticked, NSMutableSet<NSIndexPath *> *seen, NSUInteger waits) {
+    // A finger on the list ends the walk where it is: stepping on pulled the list back down under it (device 9.2.6).
+    if (list.isTracking || list.isDragging || list.isDecelerating) {
+        SGLog(@"redesign playlist: Select all stopped by a touch, %lu of %lu rows ticked", (unsigned long)ticked, (unsigned long)seen.count);
+        return;
+    }
     ticked += tickShown(list, seen);
     CGFloat step = MAX(100, list.bounds.size.height * 0.8);
     CGFloat end = list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.size.height;
