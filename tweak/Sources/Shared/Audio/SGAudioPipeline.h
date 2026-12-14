@@ -21,6 +21,9 @@ typedef struct {
 
 // Register immutable, process-lifetime storage, during startup only. No dynamic callbacks/blocks.
 bool SGAudioPipelineRegister(SGAudioStage stage, const SGAudioProcessor *processor);
+// Startup only: the rate Spotify's mixer and its output's input are set to, in place of the one Spotify asks
+// (0 leaves Spotify's). RemoteIO converts to the hardware itself.
+void SGAudioPipelineRequestRate(Float64 rate);
 bool SGAudioPipelineAvailable(void);
 bool SGAudioPipelineTapped(void);
 UInt32 SGAudioPipelineMaximumFrames(void);

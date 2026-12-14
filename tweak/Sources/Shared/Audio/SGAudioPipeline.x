@@ -268,8 +268,35 @@ static OSStatus start(AudioUnit unit) {
     return status;
 }
 
+static Float64 requestedRate;
+void SGAudioPipelineRequestRate(Float64 rate) { requestedRate = rate; }
+
+// Sets the source's output and RemoteIO's input to requestedRate, keeping the rest of `format`; on failure both go
+// back to `format`, so the connection never joins two rates.
+static void requestRate(AudioUnit output, AudioUnit source, UInt32 bus, AudioStreamBasicDescription *format) {
+    if (requestedRate <= 0 || format->mSampleRate == requestedRate) return;
+    AudioStreamBasicDescription asked = *format;
+    asked.mSampleRate = requestedRate;
+    OSStatus a = originalSet(source, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, bus, &asked, sizeof asked);
+    OSStatus b = a ? a : originalSet(output, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &asked, sizeof asked);
+    SGLog(@"audio pipeline: Spotify's mix at %.0f Hz asked to run at %.0f Hz: %@", format->mSampleRate, requestedRate,
+          b ? [NSString stringWithFormat:@"refused (%d, %d), left as it was", (int)a, (int)b] : @"done");
+    if (!b) { *format = asked; return; }
+    originalSet(source, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, bus, format, sizeof *format);
+    originalSet(output, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, format, sizeof *format);
+}
+
 static OSStatus setPropertyWhileStopped(AudioUnit unit, AudioUnitPropertyID property, AudioUnitScope scope, AudioUnitElement element,
                             const void *data, UInt32 size) {
+    // Once asked, Spotify setting either side of the tapped connection back to its own rate keeps the asked one.
+    if (requestedRate > 0 && property == kAudioUnitProperty_StreamFormat && data && size >= sizeof(AudioStreamBasicDescription) &&
+        ((unit == atomic_load(&outputUnit) && atomic_load(&sourceUnit) && scope == kAudioUnitScope_Input && element == 0) ||
+         (unit == atomic_load(&sourceUnit) && scope == kAudioUnitScope_Output && element == atomic_load(&sourceBus))) &&
+        ((const AudioStreamBasicDescription *)data)->mSampleRate != requestedRate) {
+        AudioStreamBasicDescription asked = *(const AudioStreamBasicDescription *)data;
+        asked.mSampleRate = requestedRate;
+        return originalSet(unit, property, scope, element, &asked, sizeof asked);
+    }
     if (unit == atomic_load(&outputUnit) && property == kAudioUnitProperty_SetRenderCallback &&
         scope == kAudioUnitScope_Input && element == 0) {
         replaceSourceProcessor(NULL, NULL);
@@ -303,6 +330,7 @@ static OSStatus setPropertyWhileStopped(AudioUnit unit, AudioUnitPropertyID prop
         originalSet(unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &none, sizeof none);
         return originalSet(unit, property, scope, element, data, size);
     }
+    requestRate(unit, connection->sourceAudioUnit, connection->sourceOutputNumber, &format);
     sourceTime = 0;
     sourceChannels = format.mChannelsPerFrame;
     UInt32 limit = 1024, limitSize = sizeof limit;

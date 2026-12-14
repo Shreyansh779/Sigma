@@ -12,29 +12,32 @@
 
 static NSString *const kSwitchIdentifier = @"nowplaying-npv-musicvideos-switch";
 
-static UIView *switchIn(UIView *root, int depth) {
-    if ([root.accessibilityIdentifier isEqualToString:kSwitchIdentifier]) return root;
-    if (depth > 10) return nil;
-    for (UIView *child in root.subviews) {
-        UIView *found = switchIn(child, depth + 1);
-        if (found) return found;
-    }
-    return nil;
+// Every switch in the player: on 9.2.6 the unit holds a 0x0 one while the one on screen sits elsewhere in it.
+static void switchesIn(UIView *root, int depth, NSMutableArray<UIView *> *found) {
+    if ([root.accessibilityIdentifier isEqualToString:kSwitchIdentifier]) [found addObject:root];
+    if (depth > 30) return;
+    for (UIView *child in root.subviews) switchesIn(child, depth + 1, found);
 }
 
 %hook _TtC20NowPlaying_ModesImpl20FloatingElementsUnit
 - (void)viewDidLayoutSubviews {
     %orig;
-    UIView *videoSwitch = switchIn(((UIViewController *)self).viewIfLoaded, 0);
-    if (!videoSwitch) return;
-    static BOOL logged;
-    if (!logged) {
-        logged = YES;
-        SGLog(@"player: Switch to video hidden, %@ %@", NSStringFromClass(videoSwitch.class), NSStringFromCGRect(videoSwitch.frame));
+    UIViewController *player = (UIViewController *)self;
+    while (player.parentViewController) player = player.parentViewController;
+    NSMutableArray<UIView *> *found = [NSMutableArray array];
+    switchesIn(player.viewIfLoaded, 0, found);
+    static NSHashTable *logged;
+    if (!logged) logged = [NSHashTable weakObjectsHashTable];
+    for (UIView *videoSwitch in found) {
+        if (![logged containsObject:videoSwitch] && !CGRectIsEmpty(videoSwitch.frame)) {
+            [logged addObject:videoSwitch];
+            SGLog(@"player: Switch to video hidden, %@ %@ in %@ (%lu in the player)", NSStringFromClass(videoSwitch.class),
+                  NSStringFromCGRect(videoSwitch.frame), NSStringFromClass(videoSwitch.superview.class), (unsigned long)found.count);
+        }
+        videoSwitch.alpha = 0;
+        videoSwitch.userInteractionEnabled = NO;
+        videoSwitch.accessibilityElementsHidden = YES;
     }
-    videoSwitch.alpha = 0;
-    videoSwitch.userInteractionEnabled = NO;
-    videoSwitch.accessibilityElementsHidden = YES;
 }
 %end
 
