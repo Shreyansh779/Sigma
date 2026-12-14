@@ -184,20 +184,12 @@ static NSUInteger tickShown(UICollectionView *list, NSMutableSet<NSIndexPath *> 
 
 // Liked Songs loads its rows a page at a time as the list nears its end (device 9.2.6: the first walk saw 84 of
 // 386), so at the end the walk waits up to 2 s for the list to grow before it stops.
-// What a finger's scroll ends in. Spotify loads the next page of the list from it, not from the scroll itself (device
-// 9.2.6: walked without it, the first tap saw 95 of 386 and the next page never came).
-static void endScroll(UICollectionView *list) {
-    id<UICollectionViewDelegate> delegate = list.delegate;
-    if ([delegate respondsToSelector:@selector(scrollViewDidEndDecelerating:)]) [delegate scrollViewDidEndDecelerating:list];
-}
-
 static void selectAllFrom(UICollectionView *list, CGPoint start, NSUInteger ticked, NSMutableSet<NSIndexPath *> *seen, NSUInteger waits) {
     ticked += tickShown(list, seen);
     CGFloat step = MAX(100, list.bounds.size.height * 0.8);
     CGFloat end = list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.size.height;
     if (list.contentOffset.y >= end - 1) {
-        if (waits < 15) {
-            endScroll(list);
+        if (waits < 10) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 [list layoutIfNeeded];
                 selectAllFrom(list, start, ticked, seen, waits + 1);
@@ -205,13 +197,11 @@ static void selectAllFrom(UICollectionView *list, CGPoint start, NSUInteger tick
             return;
         }
         [list setContentOffset:start animated:NO];
-        endScroll(list);
         SGLog(@"redesign playlist: Select all ticked %lu of %lu rows", (unsigned long)ticked, (unsigned long)seen.count);
         return;
     }
     [list setContentOffset:CGPointMake(list.contentOffset.x, MIN(end, list.contentOffset.y + step)) animated:NO];
     [list layoutIfNeeded];
-    endScroll(list);
     // A turn of the run loop between screens, so the page stays live while a long list is walked.
     dispatch_async(dispatch_get_main_queue(), ^{ selectAllFrom(list, start, ticked, seen, 0); });
 }
@@ -224,37 +214,30 @@ static void selectAllIn(UICollectionView *list) {
     selectAllFrom(list, start, 0, [NSMutableSet set], 0);
 }
 
-// The rows are SelectableContentViews in and out of Select mode, inert out of it (device 9.2.6: 15 on screen with Select
-// mode off). On: its bar's ✕ is on the page, or a row is ticked.
-static BOOL selectModeOn(UIView *page, UICollectionView *list) {
-    if (SGRFindByIdentifier(page, @"Playlist.SecondaryToolbarCloseButton", NULL)) return YES;
-    Class row = NSClassFromString(@"_TtC31ListUXPlatform_ListSelectionKit21SelectableContentView");
-    __block BOOL ticked = NO;
-    SGForEachView(list, ^(UIView *v) {
-        if (!ticked && [v isKindOfClass:row] && (v.accessibilityTraits & UIAccessibilityTraitSelected)) ticked = YES;
+// Select mode's rows come in with an animation: looked for every 0.2 s, up to `tries` times.
+static void waitForSelectMode(UIView *page, NSUInteger tries) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UICollectionView *shown = selectableList(page);
+        if (shown) selectAllIn(shown);
+        else if (tries > 1) waitForSelectMode(page, tries - 1);
+        else SGLog(@"redesign playlist: Select all turned Select mode on, but its rows never came");
     });
-    return ticked;
 }
 
 static void selectAll(UIView *page) {
     UICollectionView *list = selectableList(page);
-    if (list && selectModeOn(page, list)) {
+    if (list) {
         selectAllIn(list);
         return;
     }
-    // Spotify's own pill turns Select mode on; the rows are ticked once its animation is done.
+    // Not in Select mode yet: Spotify's own pill turns it on, and the rows are ticked once they are drawn.
     UIView *pill = SGRFindByIdentifier(page, kSelectPillIdentifier, NULL);
     if (!pill) {
         SGLog(@"redesign playlist: Select all found neither Select mode nor its pill");
         return;
     }
-    SGLog(@"redesign playlist: Select all turns Select mode on first");
     SGRActivate(pill);
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        UICollectionView *shown = selectableList(page);
-        if (shown) selectAllIn(shown);
-        else SGLog(@"redesign playlist: Select all turned Select mode on, but no rows were there");
-    });
+    waitForSelectMode(page, 10);
 }
 
 static char kSelectAllChipKey, kSelectAllInsetKey;
