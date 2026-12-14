@@ -636,6 +636,19 @@ static void placeTexts(UIView *bar) {
     });
 }
 
+// With a music video on, Spotify's bar grows to 96 and stacks the title over a row of its buttons, which pins
+// them to the bottom of the card (device 9.2.6: a vertical UIStackView of the InformationContainer and a UIStackView
+// of the buttons). Turned into one row, title and buttons centered beside the video, as the bar is otherwise.
+static void oneRowUnderVideo(UIView *info) {
+    UIStackView *column = (UIStackView *)info.superview;
+    if (![column isKindOfClass:UIStackView.class] || column.axis != UILayoutConstraintAxisVertical) return;
+    NSArray<UIView *> *arranged = column.arrangedSubviews;
+    if (arranged.count != 2 || arranged.firstObject != info || ![arranged.lastObject isKindOfClass:UIStackView.class]) return;
+    column.axis = UILayoutConstraintAxisHorizontal;
+    column.alignment = UIStackViewAlignmentCenter;
+    SGLog(@"now playing bar: the video bar's title and buttons put on one row");
+}
+
 static void styleNowPlayingBar(UIViewController *container) {
     UIViewController *barVC = container.childViewControllers.firstObject;
     UIView *bar = barVC.viewIfLoaded ?: container.view;
@@ -650,6 +663,7 @@ static void styleNowPlayingBar(UIViewController *container) {
     });
     // The card stays while it still holds the track with no strip in it, whatever Spotify paints after.
     UIView *marker = trackMarker(bar);
+    oneRowUnderVideo(marker);
     UIView *card = sg_card;
     if (!card || !isGoodCard(card, bar, marker) || stripIn(card)) card = sg_card = chooseCard(bar, marker);
 

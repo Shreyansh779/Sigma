@@ -133,6 +133,9 @@ static BOOL keepUnfolded(void) {
     %orig;
     NSNumber *natural = objc_getAssociatedObject(self, &kCollapsedKey);
     UIView *content = ((UIView *)self).subviews.firstObject;
+    // Spotify paints the card's cell grey (#2A2A2A, r 16) itself, so an unfolded card under a video showed as an empty
+    // grey block below the player's controls.
+    if (content.hidden && ((UIView *)self).backgroundColor && isPlayerCard(content)) ((UIView *)self).backgroundColor = nil;
     if (!natural || !content) return;
     if (keepUnfolded()) unfold((UIView *)self, content);
     else collapse((UIView *)self, content, natural.doubleValue);
