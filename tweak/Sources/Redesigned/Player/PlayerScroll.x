@@ -28,6 +28,21 @@ static void holdAtTop(UIScrollView *list) {
 }
 %end
 
+// With a music video on, Spotify hands the player's list the layout it already has, again and again, and each one
+// re-sizes the folded cards (PlayerCards.x), which hands it again: the main thread never got out (device 9.2.6,
+// switching back to video and full screen). The same layout set again changes nothing, so it is not set.
+%hook UICollectionView
+- (void)setCollectionViewLayout:(UICollectionViewLayout *)layout animated:(BOOL)animated completion:(void (^)(BOOL))completion {
+    if (layout != self.collectionViewLayout || ![self.accessibilityIdentifier isEqualToString:kListIdentifier]) {
+        %orig;
+        return;
+    }
+    static NSUInteger skipped;
+    if (skipped++ % 100 == 0) SGLog(@"redesign player: the list's own layout set again, not applied (%lu so far)", (unsigned long)skipped);
+    if (completion) completion(YES);
+}
+%end
+
 %ctor {
     if (!SGRedesignedUI()) return;
     %init;
