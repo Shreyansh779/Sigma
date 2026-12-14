@@ -77,6 +77,13 @@ jobs:
             application/zip|application/x-ios-app) mv ipa/spotify.ipa.tmp ipa/spotify.ipa ;;
             *) echo "::error::Not an IPA (MIME: $MIME)"; exit 1 ;;
           esac
+          echo "IPA_SHA=$(shasum -a 256 ipa/spotify.ipa | cut -c1-16)" >> "$GITHUB_ENV"
+
+      # The flag table depends only on the IPA and its extractor, and takes minutes to extract (pipeline.sh skips it when present).
+      - uses: actions/cache@v4
+        with:
+          path: tweak/Sources/Shared/Flags/SGFlagList.m
+          key: flags-${{ env.IPA_SHA }}-${{ hashFiles('scripts/extract-flags.py') }}
 
       - name: Build
         run: |
