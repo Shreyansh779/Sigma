@@ -6,7 +6,7 @@
 // sNowPlayingMusicVideosSwitchToVideo and ...SwitchToAudio strings, and no recorded tree shows it yet. The
 // chips are FloatingElementsUnit's (Redesigned/Player/PlayerLyrics.x), a unit of Spotify's player that both
 // looks keep, so its pass looks for it there. It goes by alpha, not hidden, since it may sit in one of
-// Spotify's stacks (AGENTS.md), and takes no touches and says nothing to VoiceOver.
+// Spotify's stacks (AGENTS.md); at alpha 0 it takes no touches and says nothing to VoiceOver.
 #import "Core/SGCore.h"
 #import "PlayerSettings.h"
 
@@ -34,9 +34,9 @@ static void switchesIn(UIView *root, int depth, NSMutableArray<UIView *> *found)
             SGLog(@"player: Switch to video hidden, %@ %@ in %@ (%lu in the player)", NSStringFromClass(videoSwitch.class),
                   NSStringFromCGRect(videoSwitch.frame), NSStringFromClass(videoSwitch.superview.class), (unsigned long)found.count);
         }
+        // Alpha alone: at 0 the chip takes no touches and VoiceOver skips it, and Spotify reuses this chip for Switch to
+        // audio, bringing its alpha back but nothing else, so anything more left that chip dead.
         videoSwitch.alpha = 0;
-        videoSwitch.userInteractionEnabled = NO;
-        videoSwitch.accessibilityElementsHidden = YES;
     }
 }
 %end
