@@ -12,20 +12,34 @@ __weak UIView *sgr_artistRoot = nil;
 
 %hook CALayer
 - (void)setBackgroundColor:(CGColorRef)color {
-    if (color && (sgr_nowPlayingRoot || sgr_lyricsPageRoot || sgr_playlistRoot || sgr_albumRoot || sgr_artistRoot)) {
+    if (!color) {
+        %orig;
+        return;
+    }
+    UIView *barRoot = sgr_nowPlayingRoot, *lyricsRoot = sgr_lyricsPageRoot;
+    UIView *playlistRoot = sgr_playlistRoot, *albumRoot = sgr_albumRoot, *artistRoot = sgr_artistRoot;
+    if (barRoot || lyricsRoot || playlistRoot || albumRoot || artistRoot) {
         UIView *view = (UIView *)self.delegate;
         if ([view isKindOfClass:UIView.class] && view.layer == self && !SGKeepsColor(view)) {
-            if (SGIsInside(view, sgr_nowPlayingRoot)) {
+            // One walk answers SGIsInside for all five roots: each stops at the same first effect view. This runs
+            // for every layer the app paints, so five walks up to the window were five times the cost.
+            BOOL bar = NO, lyrics = NO, page = NO;
+            for (UIView *v = view; v; v = v.superview) {
+                if ([v isKindOfClass:UIVisualEffectView.class]) break;
+                bar = bar || v == barRoot;
+                lyrics = lyrics || v == lyricsRoot;
+                page = page || v == playlistRoot || v == albumRoot || v == artistRoot;
+            }
+            if (bar) {
                 // Its size is judged when the bar picks its card: Spotify can paint a card before it sizes it.
                 if (SGIsVisibleColor(color) && ![sgr_nowPlayingPainted containsObject:view]) {
                     [sgr_nowPlayingPainted addObject:view];
-                    UIView *bar = sgr_nowPlayingRoot;
-                    dispatch_async(dispatch_get_main_queue(), ^{ [bar.superview setNeedsLayout]; });
+                    dispatch_async(dispatch_get_main_queue(), ^{ [barRoot.superview setNeedsLayout]; });
                 }
                 color = NULL;
-            } else if (SGIsInside(view, sgr_lyricsPageRoot)) {
+            } else if (lyrics) {
                 color = NULL;
-            } else if (SGIsBaseSurface(color) && (SGIsInside(view, sgr_playlistRoot) || SGIsInside(view, sgr_albumRoot) || SGIsInside(view, sgr_artistRoot))) {
+            } else if (page && SGIsBaseSurface(color)) {
                 color = NULL;
             }
         }

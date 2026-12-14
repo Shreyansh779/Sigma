@@ -270,8 +270,7 @@ static BOOL modelFlag(id model, NSString *name, BOOL fallback) {
 }
 
 // A description is HTML: links to other playlists as <a> and entities for quotes and ampersands.
-static NSString *plainText(NSString *html) {
-    if (!html.length) return nil;
+static NSString *plainTextOf(NSString *html) {
     static NSRegularExpression *tags;
     if (!tags) tags = [NSRegularExpression regularExpressionWithPattern:@"<[^>]+>" options:0 error:NULL];
     NSMutableString *text = [[tags stringByReplacingMatchesInString:html options:0 range:NSMakeRange(0, html.length)
@@ -283,6 +282,17 @@ static NSString *plainText(NSString *html) {
     }
     NSString *trimmed = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     return trimmed.length ? trimmed : nil;
+}
+
+// Main thread. The header lays out on every step of a scroll and the description does not change with it, so the
+// last answer is kept rather than running the regex and seven replacements each frame.
+static NSString *plainText(NSString *html) {
+    if (!html.length) return nil;
+    static NSString *lastHTML, *lastText;
+    if ([html isEqualToString:lastHTML]) return lastText;
+    lastHTML = [html copy];
+    lastText = plainTextOf(html);
+    return lastText;
 }
 
 static NSString *firstText(UIView *root, UIView *skip) {
