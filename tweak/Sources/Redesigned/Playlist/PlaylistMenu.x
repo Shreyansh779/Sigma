@@ -1,5 +1,5 @@
 // Playlist redesign: Sort and Mix on the playlist's ⋯ sheet, where the rest of Spotify's curation row
-// already is.
+// already is, and Select All, which Spotify's Select mode lacks.
 //
 // Spotify puts seven pills over the first track -- Add, Mix, Notes, Video, Edit, Sort, Name & details
 // (own-playlist/01.txt:33) -- and the Music app has none of them: its playlist sorts from its own ⋯ menu.
@@ -147,6 +147,74 @@ void SGRPlaylistTakeCuration(UIView *cell) {
     }
 }
 
+#pragma mark - select all
+
+// Spotify's Select mode has no Select all, and its selection is Swift-only. Each row of it is a SelectableContentView
+// that VoiceOver activates like a tap and that reports UIAccessibilityTraitSelected once ticked (device 9.2.6), so
+// the list is stepped through a screen at a time, ticking what is not ticked; only the rows on screen exist.
+static NSString *const kSelectPillIdentifier = @"PlaylistCuration.SelectButton";
+
+static UICollectionView *selectableList(UIView *page) {
+    Class row = NSClassFromString(@"_TtC31ListUXPlatform_ListSelectionKit21SelectableContentView");
+    __block UIView *found = nil;
+    if (row) SGForEachView(page, ^(UIView *v) { if (!found && [v isKindOfClass:row]) found = v; });
+    UIView *list = found.superview;
+    while (list && ![list isKindOfClass:UICollectionView.class]) list = list.superview;
+    return (UICollectionView *)list;
+}
+
+static NSUInteger tickShown(UICollectionView *list) {
+    Class row = NSClassFromString(@"_TtC31ListUXPlatform_ListSelectionKit21SelectableContentView");
+    __block NSUInteger ticked = 0;
+    SGForEachView(list, ^(UIView *v) {
+        if (![v isKindOfClass:row] || !v.window || (v.accessibilityTraits & UIAccessibilityTraitSelected)) return;
+        if ([v accessibilityActivate]) ticked++;
+    });
+    return ticked;
+}
+
+static void selectAllFrom(UICollectionView *list, CGPoint start, NSUInteger ticked) {
+    ticked += tickShown(list);
+    CGFloat step = MAX(100, list.bounds.size.height * 0.8);
+    CGFloat end = list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.size.height;
+    if (list.contentOffset.y >= end - 1) {
+        [list setContentOffset:start animated:NO];
+        SGLog(@"redesign playlist: Select all ticked %lu rows", (unsigned long)ticked);
+        return;
+    }
+    [list setContentOffset:CGPointMake(list.contentOffset.x, MIN(end, list.contentOffset.y + step)) animated:NO];
+    [list layoutIfNeeded];
+    // A turn of the run loop between screens, so the page stays live while a long list is walked.
+    dispatch_async(dispatch_get_main_queue(), ^{ selectAllFrom(list, start, ticked); });
+}
+
+// From the top, back to where the page was once done.
+static void selectAllIn(UICollectionView *list) {
+    CGPoint start = list.contentOffset;
+    [list setContentOffset:CGPointMake(start.x, -list.adjustedContentInset.top) animated:NO];
+    [list layoutIfNeeded];
+    selectAllFrom(list, start, 0);
+}
+
+static void selectAll(UIView *page) {
+    UICollectionView *list = selectableList(page);
+    if (list) {
+        selectAllIn(list);
+        return;
+    }
+    // Not in Select mode yet: Spotify's own pill turns it on, and the rows are ticked once they are drawn.
+    UIView *pill = SGRFindByIdentifier(page, kSelectPillIdentifier, NULL);
+    if (!pill) {
+        SGLog(@"redesign playlist: Select all found neither Select mode nor its pill");
+        return;
+    }
+    SGRActivate(pill);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UICollectionView *shown = selectableList(page);
+        if (shown) selectAllIn(shown);
+    });
+}
+
 #pragma mark - the block on the sheet
 
 // One row: a glyph, a word, and the whole width of the sheet to be tapped on. Spotify's own rows are drawn
@@ -213,19 +281,22 @@ void SGRPlaylistTakeCuration(UIView *cell) {
 
 @interface SGRMenuBlock : UIView
 @property (nonatomic, weak) UIViewController *menu;
+@property (nonatomic, weak) UIView *page;
 - (void)showSort:(UIView *)sort mix:(UIView *)mix;
+- (void)showSelectAll:(BOOL)shown;
 - (CGFloat)wantedHeight;
 @end
 
 @implementation SGRMenuBlock {
-    SGRMenuRow *_sort, *_mix;
+    SGRMenuRow *_sort, *_mix, *_selectAll;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
     _sort = [[SGRMenuRow alloc] initWithFrame:CGRectZero];
     _mix = [[SGRMenuRow alloc] initWithFrame:CGRectZero];
-    for (SGRMenuRow *row in @[_sort, _mix]) {
+    _selectAll = [[SGRMenuRow alloc] initWithFrame:CGRectZero];
+    for (SGRMenuRow *row in @[_sort, _mix, _selectAll]) {
         row.hidden = YES;
         [row addTarget:self action:@selector(sgr_rowTapped:) forControlEvents:UIControlEventTouchUpInside];
         [self addSubview:row];
@@ -246,16 +317,23 @@ void SGRPlaylistTakeCuration(UIView *cell) {
     [self setNeedsLayout];
 }
 
+// The mod's own words: Spotify has no Select all to read them from.
+- (void)showSelectAll:(BOOL)shown {
+    if (shown) [_selectAll showWord:@"Select All" symbol:@"checkmark.circle"];
+    _selectAll.hidden = !shown;
+    [self setNeedsLayout];
+}
+
 - (CGFloat)wantedHeight {
     CGFloat height = 0;
-    for (SGRMenuRow *row in @[_sort, _mix]) height += row.hidden ? 0 : kRowHeight;
+    for (SGRMenuRow *row in @[_sort, _mix, _selectAll]) height += row.hidden ? 0 : kRowHeight;
     return height;
 }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat y = 0;
-    for (SGRMenuRow *row in @[_sort, _mix]) {
+    for (SGRMenuRow *row in @[_sort, _mix, _selectAll]) {
         if (row.hidden) continue;
         row.frame = CGRectMake(0, y, self.bounds.size.width, kRowHeight);
         y += kRowHeight;
@@ -266,9 +344,14 @@ void SGRPlaylistTakeCuration(UIView *cell) {
 // first and the pill is fired once it has: firing under an open sheet would put Spotify's next sheet behind
 // this one.
 - (void)sgr_rowTapped:(SGRMenuRow *)row {
-    UIView *pill = row.pill;
+    UIView *pill = row.pill, *page = self.page;
     UIViewController *menu = self.menu;
+    BOOL selectsAll = row == _selectAll;
     void (^fire)(void) = ^{
+        if (selectsAll) {
+            if (page) selectAll(page);
+            return;
+        }
         SGRActivate(pill);
         static BOOL logged;
         if (!logged) {
@@ -343,6 +426,7 @@ static void install(UIViewController *menu) {
         }
         block = [[SGRMenuBlock alloc] initWithFrame:CGRectZero];
         block.menu = menu;
+        block.page = page;
         objc_setAssociatedObject(block, &kBlockKey, @(inFooter), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         objc_setAssociatedObject(menu, &kBlockKey, block, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
@@ -354,6 +438,7 @@ static void install(UIViewController *menu) {
     pillsIn(curationIn(page), &sort, &mix);
     sort = objc_getAssociatedObject(page, &kSortKey) ?: sort;
     [block showSort:sort mix:mix];
+    [block showSelectAll:selectableList(page) || SGRFindByIdentifier(page, kSelectPillIdentifier, NULL)];
     // Nothing to show yet is not an answer: the page fills in as it lays out, and the next pass is asked
     // again rather than the sheet being written off.
     CGFloat height = [block wantedHeight];
