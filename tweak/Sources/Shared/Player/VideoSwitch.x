@@ -54,9 +54,16 @@ static void switchesIn(UIView *root, int depth, NSMutableArray<UIView *> *found)
 }
 %end
 
+// Spotify brings the chip's alpha back on its own (Switch to audio, a new track), between the unit's passes.
+%hook _TtCCO22NowPlaying_ElementsKit10NowPlaying6Button7Primary
+- (void)setAlpha:(CGFloat)alpha {
+    %orig([((UIView *)self).accessibilityIdentifier isEqualToString:kSwitchIdentifier] ? 0 : alpha);
+}
+%end
+
 %ctor {
     // The redesign always hides it: its ⋯ menu offers it instead (Redesigned/Player/PlayerMenu.m).
     if (!SGHidden(SGKeyHideVideoSwitch) && !SGRedesignedUI()) return;
     %init;
-    SGRequireClasses(@[@"_TtC20NowPlaying_ModesImpl20FloatingElementsUnit"]);
+    SGRequireClasses(@[@"_TtC20NowPlaying_ModesImpl20FloatingElementsUnit", @"_TtCCO22NowPlaying_ElementsKit10NowPlaying6Button7Primary"]);
 }

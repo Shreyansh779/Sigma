@@ -215,6 +215,48 @@ static void selectAll(UIView *page) {
     });
 }
 
+static char kSelectAllButtonKey;
+
+@interface SGRSelectAllTarget : NSObject
+@property (nonatomic, weak) UIView *page;
+@end
+
+@implementation SGRSelectAllTarget
+- (void)sgr_tapped {
+    if (self.page) selectAll(self.page);
+}
+@end
+
+void SGRPlaylistPinSelectAll(UIView *page, BOOL shown) {
+    if (!page) return;
+    UIButton *button = objc_getAssociatedObject(page, &kSelectAllButtonKey);
+    if (!button && !shown) return;
+    if (!button) {
+        UIButtonConfiguration *config = nil;
+        if (@available(iOS 26.0, *)) config = [UIButtonConfiguration glassButtonConfiguration];
+        else config = [UIButtonConfiguration grayButtonConfiguration];
+        config.image = [UIImage systemImageNamed:@"checklist"];
+        config.baseForegroundColor = SGRPrimary();
+        config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+        button = [UIButton buttonWithConfiguration:config primaryAction:nil];
+        button.accessibilityLabel = @"Select All";
+        SGRSelectAllTarget *target = [SGRSelectAllTarget new];
+        target.page = page;
+        objc_setAssociatedObject(button, &kSelectAllButtonKey, target, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [button addTarget:target action:@selector(sgr_tapped) forControlEvents:UIControlEventTouchUpInside];
+        objc_setAssociatedObject(page, &kSelectAllButtonKey, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (button.superview != page) [page addSubview:button];
+    else if (page.subviews.lastObject != button) [page bringSubviewToFront:button];
+    if (button.hidden == shown) button.hidden = !shown;
+    // Where the pinned ⋯ goes (SGRPinnedMore): level with the back button, measured in the window.
+    UIWindow *window = page.window;
+    if (!window) return;
+    CGFloat side = SGRGlassCircleSize;
+    CGRect frame = [page convertRect:CGRectMake(window.bounds.size.width - 16 - side, window.safeAreaInsets.top, side, side) fromView:nil];
+    if (!CGRectEqualToRect(button.frame, frame)) button.frame = frame;
+}
+
 #pragma mark - the block on the sheet
 
 // One row: a glyph, a word, and the whole width of the sheet to be tapped on. Spotify's own rows are drawn

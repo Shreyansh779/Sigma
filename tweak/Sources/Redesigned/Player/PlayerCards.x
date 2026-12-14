@@ -51,12 +51,28 @@ static void collapse(UIView *cell, UIView *content, CGFloat natural) {
     if (!cell.clipsToBounds) cell.clipsToBounds = YES;
 }
 
+// With a music video on, Spotify lays the list out again whenever its cards change height, and a card folded to 0 changes
+// it on every one of those passes, so the main thread never got out (device 9.2.6: switching back to a video and full
+// screen froze; with no folding, test build 10, neither did). Then the cards keep their height with nothing drawn.
+static void unfold(UIView *cell, UIView *content) {
+    if (objc_getAssociatedObject(cell, &kCollapsedKey)) {
+        objc_setAssociatedObject(cell, &kCollapsedKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        content.autoresizingMask |= UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [UIView performWithoutAnimation:^{ content.frame = cell.bounds; }];
+    }
+    if (!content.hidden) content.hidden = YES;
+}
+
 %hook _TtC12Element_List18CollectionViewCell
 - (UICollectionViewLayoutAttributes *)preferredLayoutAttributesFittingAttributes:(UICollectionViewLayoutAttributes *)attributes {
     UICollectionViewLayoutAttributes *result = %orig;
     UIView *cell = (UIView *)self;
     UIView *content = cell.subviews.firstObject;
     if (!content || !isPlayerCard(content)) return result;
+    if (SGRPlayerVideoShowing()) {
+        unfold(cell, content);
+        return result;
+    }
     collapse(cell, content, MAX(1, result.size.height));
     result.size = CGSizeMake(result.size.width, 0);
 
@@ -76,7 +92,9 @@ static void collapse(UIView *cell, UIView *content, CGFloat natural) {
     %orig;
     NSNumber *natural = objc_getAssociatedObject(self, &kCollapsedKey);
     UIView *content = ((UIView *)self).subviews.firstObject;
-    if (natural && content) collapse((UIView *)self, content, natural.doubleValue);
+    if (!natural || !content) return;
+    if (SGRPlayerVideoShowing()) unfold((UIView *)self, content);
+    else collapse((UIView *)self, content, natural.doubleValue);
 }
 
 - (void)prepareForReuse {
