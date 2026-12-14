@@ -13,6 +13,7 @@
 #import "Redesigned/ContextMenu/ContextMenu.h"
 #import "Shared/Player/PlayerState.h"
 #import "Shared/Player/SpeedPitch.h"
+#import "Shared/Player/PlayerSettings.h"
 #import "Player.h"
 
 static __weak UIView *sg_moreButton;   // the ⋯ the sliders' panel comes from
@@ -53,6 +54,14 @@ static UIAction *soundMenu(void) {
 
 static NSArray<UIMenuElement *> *playerItems(void) {
     NSMutableArray<UIMenuElement *> *items = [NSMutableArray arrayWithObject:soundMenu()];
+    // Spotify's Switch to video chip, always hidden in the redesign (Shared/Player/VideoSwitch.x), under its own label.
+    UIView *videoSwitch = SGPlayerVideoSwitch();
+    if (videoSwitch) {
+        NSString *title = videoSwitch.accessibilityLabel.length ? videoSwitch.accessibilityLabel : @"Switch to video";
+        BOOL toAudio = [title.lowercaseString containsString:@"audio"];
+        [items insertObject:[UIAction actionWithTitle:title image:symbol(toAudio ? @"music.note" : @"play.rectangle") identifier:nil
+                                              handler:^(UIAction *action) { SGPlayerActivateVideoSwitch(videoSwitch); }] atIndex:0];
+    }
     if (SGPlayerMenuOffersAnimatedArtwork()) {
         // Buttons named for what they do, not checkmarks: the HIG's changeable label for a toggled item.
         NSArray<NSArray *> *backgrounds = @[

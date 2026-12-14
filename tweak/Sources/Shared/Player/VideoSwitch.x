@@ -12,6 +12,18 @@
 
 static NSString *const kSwitchIdentifier = @"nowplaying-npv-musicvideos-switch";
 
+static __weak UIView *sg_switch;
+
+UIView *SGPlayerVideoSwitch(void) {
+    UIView *videoSwitch = sg_switch;
+    return videoSwitch.window && !CGRectIsEmpty(videoSwitch.frame) ? videoSwitch : nil;
+}
+
+void SGPlayerActivateVideoSwitch(UIView *videoSwitch) {
+    if ([videoSwitch isKindOfClass:UIControl.class]) [(UIControl *)videoSwitch sendActionsForControlEvents:UIControlEventTouchUpInside];
+    else [videoSwitch accessibilityActivate];
+}
+
 // Every switch in the player: on 9.2.6 the unit holds a 0x0 one while the one on screen sits elsewhere in it.
 static void switchesIn(UIView *root, int depth, NSMutableArray<UIView *> *found) {
     if ([root.accessibilityIdentifier isEqualToString:kSwitchIdentifier]) [found addObject:root];
@@ -37,12 +49,14 @@ static void switchesIn(UIView *root, int depth, NSMutableArray<UIView *> *found)
         // Alpha alone: at 0 the chip takes no touches and VoiceOver skips it, and Spotify reuses this chip for Switch to
         // audio, bringing its alpha back but nothing else, so anything more left that chip dead.
         videoSwitch.alpha = 0;
+        if (!CGRectIsEmpty(videoSwitch.frame)) sg_switch = videoSwitch;
     }
 }
 %end
 
 %ctor {
-    if (!SGHidden(SGKeyHideVideoSwitch)) return;
+    // The redesign always hides it: its ⋯ menu offers it instead (Redesigned/Player/PlayerMenu.m).
+    if (!SGHidden(SGKeyHideVideoSwitch) && !SGRedesignedUI()) return;
     %init;
     SGRequireClasses(@[@"_TtC20NowPlaying_ModesImpl20FloatingElementsUnit"]);
 }

@@ -126,13 +126,14 @@ UIViewController *SGPlayerSettingsPage(void) {
         ])];
         [sections addObjectsFromArray:SGNativePlayerScreenSections()];
     }
-    // Switch to video is the same chip of Spotify's player under either look.
+    // Switch to video is the same chip of Spotify's player under either look; the redesign always hides it and offers it
+    // in the player's ⋯ menu, so only the native look has the row.
     SGModRow *video = SGHideRow(@"Switch to video", @"The chip over the title of a song with a music video", SGKeyHideVideoSwitch);
     // Spotify's own, under either look: a tap on the cover opens it full screen, where it turns a little with the phone.
     SGModRow *tilt = SGHideRow(@"Full screen cover", @"What a tap on the cover opens", SGKeyHideFullScreenCover);
     // The redesign also hides shuffle and repeat on request, each on its own key (PlayerControls.x).
     NSArray<SGModRow *> *hidden = native ? @[video, tilt]
-        : @[SGHideRow(@"Shuffle", nil, SGRKeyPlayerHideShuffle), SGHideRow(@"Repeat", nil, SGRKeyPlayerHideRepeat), video, tilt];
+        : @[SGHideRow(@"Shuffle", nil, SGRKeyPlayerHideShuffle), SGHideRow(@"Repeat", nil, SGRKeyPlayerHideRepeat), tilt];
     [sections addObject:SGSection(native ? nil : @"Hide on the player", hidden)];
 
     [sections addObject:SGNotedSection(@"Lossless", @[
