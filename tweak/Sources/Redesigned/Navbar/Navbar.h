@@ -60,6 +60,8 @@ BOOL SGRTabBarMinimized(void);
 // TabBar.x gathers the bar into the dock and docks the card (SGRDockNowPlayingCard) in the same animation.
 // `animated` NO is a cut, made at once. No-op when nothing is playing, since the dock's row has no card then.
 void SGRSetTabBarMinimized(BOOL minimized, BOOL animated);
+// Posted after the bar minimizes or comes back, inside its animation when animated (TabBar.x).
+#define SGRTabBarMinimizedDidChangeNotification @"SGRTabBarMinimizedDidChange"
 
 // A tab's glyph as the glass bar draws it, white, filled when `active` (TabBar.x), for the Tab bar page.
 UIImage *SGRNavbarGlyph(NSDictionary *entry, BOOL active);

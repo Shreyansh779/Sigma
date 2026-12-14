@@ -17,6 +17,7 @@
 #import "Redesigned/Kit/SGRKit.h"
 #import "Player.h"
 #import "Shared/Player/PlayerSettings.h"
+#import "Shared/Player/PlayerState.h"
 
 // Whether the cell's content is the player's card list, remembered per content class.
 static BOOL isPlayerCard(UIView *content) {
@@ -74,17 +75,22 @@ static void unfold(UIView *cell, UIView *content) {
 // freeze). The chip reads "Switch to audio" from the start of video mode. And whatever else sets the list's layout over
 // and over (more than 8 times in a second) unfolds the cards for as long as the track has its video chip.
 static BOOL sg_tripped;
+static NSString *sg_trippedTrack;
 
-// The chip decides whenever it is on screen: Spotify keeps its video attached after Switch to audio (device 9.2.6, the
-// log: "video shows" with the cover up), which left a card unfolded over the bottom of the player. Without the chip (full
-// screen) the attached video does.
+static NSString *playingTrack(void) {
+    return SGURIString(SGPlayerState().track.URI);
+}
+
+// Not SGRPlayerVideoShowing(): Spotify keeps its video attached after Switch to audio and on to songs with no video
+// (device 9.2.6, the log: "video shows" with the cover up), which left the lyrics card unfolded under the footer, taking
+// its taps. A trip of the breaker holds for the rest of the track it happened on (full screen has no chip).
 static BOOL keepUnfolded(void) {
     UIView *chip = SGPlayerVideoSwitch();
-    if (!chip) {
-        sg_tripped = NO;
-        return SGRPlayerVideoShowing();
-    }
-    return sg_tripped || [chip.accessibilityLabel rangeOfString:@"audio" options:NSCaseInsensitiveSearch].location != NSNotFound;
+    if (chip && [chip.accessibilityLabel rangeOfString:@"audio" options:NSCaseInsensitiveSearch].location != NSNotFound) return YES;
+    if (!sg_tripped) return NO;
+    if ([playingTrack() isEqualToString:sg_trippedTrack]) return YES;
+    sg_tripped = NO;
+    return NO;
 }
 
 %hook UICollectionView
@@ -100,6 +106,7 @@ static BOOL keepUnfolded(void) {
     }
     if (++count <= 8) return;
     sg_tripped = YES;
+    sg_trippedTrack = playingTrack();
     SGLog(@"redesign player: the list's layout was set %lu times in a second, cards unfolded (chip %@)", (unsigned long)count, SGPlayerVideoSwitch().accessibilityLabel);
 }
 %end

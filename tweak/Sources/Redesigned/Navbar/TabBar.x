@@ -712,6 +712,7 @@ void SGRSetTabBarMinimized(BOOL minimized, BOOL animated) {
     sg_minimized = minimized;
     SGLog(@"tab bar: %@", minimized ? @"minimized" : @"expanded");
     if (stockBar) applyMinimized(stockBar, animated);
+    [NSNotificationCenter.defaultCenter postNotificationName:SGRTabBarMinimizedDidChangeNotification object:nil];
 }
 
 #pragma mark - the dock

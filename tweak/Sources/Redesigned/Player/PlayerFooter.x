@@ -357,6 +357,8 @@ static void lowerRow(UIView *row) {
         objc_setAssociatedObject(row, &kReachKey, reach, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (reach.superview != player) [player addSubview:reach];
+    // On top: Spotify 9.2.6 lays a 61pt view of its own over the player's bottom, which took the touches below the row.
+    else if (player.subviews.lastObject != reach) [player bringSubviewToFront:reach];
     CGRect stackFrame = [stack convertRect:stack.bounds toView:player];
     CGRect drawn = [row convertRect:row.bounds toView:player];
     CGFloat from = CGRectGetMaxY(stackFrame);

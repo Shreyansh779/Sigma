@@ -28,8 +28,24 @@ static void holdAtTop(UIScrollView *list) {
 }
 %end
 
+// Spotify's strip along the player's bottom (8, 823, 386x51 on a 402x874 phone, device 9.2.6) that a tap scrolls down
+// to the cards. The redesign has no cards to scroll to, and the strip took every tap on the lower half of the lyrics
+// and queue glyphs, the row having moved down over it (PlayerFooter.x): they worked one tap in several.
+%hook _TtC21NowPlaying_ScrollImpl28NPVTapToScrollViewController
+- (void)viewWillAppear:(BOOL)animated {
+    %orig;
+    UIView *strip = ((UIViewController *)self).viewIfLoaded;
+    if (!strip.userInteractionEnabled) return;
+    strip.userInteractionEnabled = NO;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ SGLog(@"redesign player: Spotify's tap to scroll strip at %@ takes no touches", NSStringFromCGRect(strip.frame)); });
+}
+- (void)didTapToScroll {
+}
+%end
+
 %ctor {
     if (!SGRedesignedUI()) return;
     %init;
-    SGRequireClasses(@[@"_TtC21NowPlaying_ScrollImpl23NPVScrollViewController"]);
+    SGRequireClasses(@[@"_TtC21NowPlaying_ScrollImpl23NPVScrollViewController", @"_TtC21NowPlaying_ScrollImpl28NPVTapToScrollViewController"]);
 }
