@@ -433,8 +433,9 @@ static void orientationChanged(void) {
         [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:nil
                                                     usingBlock:^(NSNotification *note) { orientationChanged(); }];
         // Another app's card is portrait: the screen is put away before the scene is snapshotted and turned, and
-        // comes back with the phone when the app is active again.
-        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil
+        // comes back with the phone when the app is active again. On resigning, not entering the background: by then
+        // the scene refuses to turn (BSActionErrorDomain 1) and reopens sideways under the portrait player (device, 9.2.6).
+        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:nil
                                                     usingBlock:^(NSNotification *note) { turnLandscape(NO, NO); }];
     });
 }
