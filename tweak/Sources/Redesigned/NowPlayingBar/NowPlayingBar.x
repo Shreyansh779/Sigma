@@ -317,6 +317,8 @@ static const CGFloat kMarqueeSpeed = 32, kMarqueePause = 1.4, kMarqueeFade = 18;
     ];
     slide.duration = total;
     slide.repeatCount = HUGE_VALF;
+    // Asks for 60 without capping the display (SGMarquee.m): left alone it may run at 120 Hz for as long as the pill shows.
+    slide.preferredFrameRateRange = CAFrameRateRangeMake(30, 120, 60);
     slide.removedOnCompletion = NO;
     [_title.layer addAnimation:slide forKey:@"marquee"];
 }

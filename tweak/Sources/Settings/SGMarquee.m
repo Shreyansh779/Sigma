@@ -95,9 +95,10 @@ static NSString *const kScroll = @"sg.marquee";
     ];
     scroll.duration = total;
     scroll.repeatCount = HUGE_VALF;
-    // No frame rate asked for. It used to ask for at most 60 Hz, and this animation runs for as long as a long title
-    // is on screen (the mini player's, always), which may have held the display down while Home was scrolled; the
-    // FLEX build's scroll profiler asks for 120 Hz there, and Home did not lag in it. Untested on a normal build.
+    // This runs for as long as a long title is on screen (the mini player's, always). Left to itself it may run at the
+    // display's top rate, 120 Hz on ProMotion, for text moving 30 pt a second. It asks for 60 but
+    // caps nothing: a cap at 60 (as it once had) may have held the display down while Home was scrolled.
+    scroll.preferredFrameRateRange = CAFrameRateRangeMake(30, 120, 60);
     [_label.layer addAnimation:scroll forKey:kScroll];
 }
 
