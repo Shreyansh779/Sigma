@@ -72,10 +72,7 @@ static void download(NSURL *remote, NSURL *local, NSUInteger retries) {
         NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)response).statusCode : 0;
         // The temporary file is gone once this handler returns, so it moves before the hop to main.
         BOOL kept = temporary && status == 200 && [NSFileManager.defaultManager moveItemAtURL:temporary toURL:local error:nil];
-        // shortcut: on 9.2.6 every canvaz.scdn.co download fails as a bad URL from inside the app (device 2026-12-14,
-        // the address loads fine elsewhere); the clip is then streamed from its address uncached until the cause is found.
-        BOOL streamed = [error.domain isEqualToString:NSURLErrorDomain] && error.code == NSURLErrorBadURL;
-        BOOL again = !kept && !streamed && retries > 0 && (error || status == 0 || status == 408 || status == 429 || status >= 500);
+        BOOL again = !kept && retries > 0 && (error || status == 0 || status == 408 || status == 429 || status >= 500);
         if (kept) {
             trim();
             NSNumber *bytes = nil;
@@ -91,7 +88,7 @@ static void download(NSURL *remote, NSURL *local, NSUInteger retries) {
             }
             NSArray *waiting = sg_waiting[remote];
             [sg_waiting removeObjectForKey:remote];
-            for (void (^waiter)(NSURL *) in waiting) waiter(kept ? local : streamed ? remote : nil);
+            for (void (^waiter)(NSURL *) in waiting) waiter(kept ? local : nil);
         });
     }] resume];
 }
