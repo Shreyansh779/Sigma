@@ -68,6 +68,8 @@ static void unfold(UIView *cell, UIView *content) {
         [UIView performWithoutAnimation:^{ content.frame = cell.bounds; }];
     }
     if (!content.hidden) content.hidden = YES;
+    // Nothing shows in it, and under a video it reaches up over the footer's buttons.
+    if (cell.userInteractionEnabled) cell.userInteractionEnabled = NO;
 }
 
 // Spotify attaches its video only once the list has settled, which it never did with the cards folded, so
@@ -86,7 +88,9 @@ static NSString *playingTrack(void) {
 // its taps. A trip of the breaker holds for the rest of the track it happened on (full screen has no chip).
 static BOOL keepUnfolded(void) {
     UIView *chip = SGPlayerVideoSwitch();
-    if (chip && [chip.accessibilityLabel rangeOfString:@"audio" options:NSCaseInsensitiveSearch].location != NSNotFound) return YES;
+    // Not rangeOfString: a chip with no label (9.2.6, plain songs) answered location 0 from nil, read as found, which
+    // unfolded the cards under every such song (the log: "chip (null), video 0"), over the lyrics and queue buttons.
+    if ([chip.accessibilityLabel localizedCaseInsensitiveContainsString:@"audio"]) return YES;
     if (!sg_tripped) return NO;
     if ([playingTrack() isEqualToString:sg_trippedTrack]) return YES;
     sg_tripped = NO;
@@ -150,6 +154,7 @@ static BOOL keepUnfolded(void) {
 
 - (void)prepareForReuse {
     %orig;
+    if (!((UIView *)self).userInteractionEnabled) ((UIView *)self).userInteractionEnabled = YES;
     if (!objc_getAssociatedObject(self, &kCollapsedKey)) return;
     objc_setAssociatedObject(self, &kCollapsedKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     UIView *content = ((UIView *)self).subviews.firstObject;
