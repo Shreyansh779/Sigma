@@ -6,6 +6,7 @@
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Shared/AnimatedArtwork/AnimatedArtwork.h"
+#import "Shared/Player/PlayerState.h"
 #import "Player.h"
 
 static const NSTimeInterval kFadeIn = 0.6, kFadeOut = 0.45;
@@ -578,6 +579,14 @@ static NSURL *sg_wantedFile;     // what the follower found for it, nil for none
 static SGMotionFollower *sg_follower;
 static BOOL sg_walking;          // the follower has been let walk since the conditions last held
 static NSHashTable *sg_videos;   // Spotify's own video views with a video on them
+static NSString *sg_videoTrack;  // the track playing when one was last attached
+
+// Spotify often never detaches its video when the song moves on (device 9.2.6: attached at 09:44 and never gone, so every
+// Canvas after it was held back for the rest of the launch, the lock screen showing them all the while). A video counts
+// only on the track it came with.
+static BOOL videoShowing(void) {
+    return sg_videos.allObjects.count > 0 && [SGURIString(SGPlayerState().track.URI) isEqualToString:sg_videoTrack];
+}
 static BOOL sg_lyricsUp;
 // Read at launch and when the choice changes, not on each of the plane's layout passes.
 static BOOL sg_picked;
@@ -589,7 +598,7 @@ static NSString *heldBack(void) {
     if (!sg_picked) return @"Fluid artwork is picked";
     if (NSProcessInfo.processInfo.lowPowerModeEnabled) return @"Low Power Mode";
     if (SGRReduceMotion()) return @"Reduce Motion";
-    if (sg_videos.allObjects.count) return @"Spotify's own video is showing";
+    if (videoShowing()) return @"Spotify's own video is showing";
     // Fluid artwork is the song's colours blurred: behind the lyrics it reads better than a moving picture.
     if (sg_lyricsUp) return @"the lyrics are up";
     return nil;
@@ -598,7 +607,7 @@ static NSString *heldBack(void) {
 static void playOrHold(void);
 
 BOOL SGRPlayerVideoShowing(void) {
-    return sg_videos.allObjects.count > 0;
+    return videoShowing();
 }
 
 static void arrived(NSString *uri, NSURL *file) {
@@ -764,7 +773,10 @@ static void spotifyVideo(id owner, BOOL attached) {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (!sg_videos) sg_videos = [NSHashTable weakObjectsHashTable];
         BOOL was = sg_videos.allObjects.count > 0;
-        if (attached) [sg_videos addObject:owner];
+        if (attached) {
+            [sg_videos addObject:owner];
+            sg_videoTrack = SGURIString(SGPlayerState().track.URI);
+        }
         else [sg_videos removeObject:owner];
         BOOL now = sg_videos.allObjects.count > 0;
         if (now == was) return;

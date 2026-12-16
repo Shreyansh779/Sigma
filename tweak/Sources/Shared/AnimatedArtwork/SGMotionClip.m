@@ -105,8 +105,13 @@ NSString *SGMotionCanvasInReply(NSData *reply) {
         NSArray<SGPBField *> *canvas = SGPBParse(field.payload);
         SGPBField *type = SGPBFirst(canvas, 4);
         NSString *address = SGPBText(SGPBFirst(canvas, 2));
-        // 0, the type a message leaves out, is a still; 4 and on are a GIF and kinds not seen.
-        if (type.wire == 0 && type.varint >= 1 && type.varint <= 3 && address.length) return address;
+        // 0, the type a message leaves out, is a still; 4 and on are a GIF and kinds not seen. A video file is taken
+        // whatever its type: the service answered none for 34 of 35 songs (device 9.2.6), Starboy's Canvas among them.
+        NSString *kind = address.lowercaseString;
+        BOOL video = [kind containsString:@".mp4"] || [kind containsString:@".cnvs"] || [kind containsString:@"/video/"];
+        if (address.length && (video || (type.wire == 0 && type.varint >= 1 && type.varint <= 3))) return address;
+        static NSUInteger logged;
+        if (logged++ < 5) SGLog(@"motion: Canvas service reply skipped, type %llu, %@", (unsigned long long)type.varint, address ?: @"no address");
     }
     return nil;
 }
