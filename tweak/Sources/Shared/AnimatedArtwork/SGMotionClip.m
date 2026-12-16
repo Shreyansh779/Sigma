@@ -110,8 +110,6 @@ NSString *SGMotionCanvasInReply(NSData *reply) {
         NSString *kind = address.lowercaseString;
         BOOL video = [kind containsString:@".mp4"] || [kind containsString:@".cnvs"] || [kind containsString:@"/video/"];
         if (address.length && (video || (type.wire == 0 && type.varint >= 1 && type.varint <= 3))) return address;
-        static NSUInteger logged;
-        if (logged++ < 5) SGLog(@"motion: Canvas service reply skipped, type %llu, %@", (unsigned long long)type.varint, address ?: @"no address");
     }
     return nil;
 }
