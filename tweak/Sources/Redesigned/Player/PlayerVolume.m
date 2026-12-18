@@ -147,8 +147,9 @@ static UIImageView *glyph(NSString *symbol) {
 - (void)refreshFromSystem {
     // Not while the finger is on it, nor just after it let go: the system settles on its own steps a moment later.
     if (_held || CACurrentMediaTime() - _lastPush < 0.6) return;
-    UISlider *slider = [self systemSlider];
-    CGFloat system = slider ? slider.value : AVAudioSession.sharedInstance.outputVolume;
+    // The session's volume, not the hidden slider's: the slider reads 0 until it syncs with the system, and the bar
+    // showed empty with it until the volume was changed.
+    CGFloat system = AVAudioSession.sharedInstance.outputVolume;
     if (fabs(system - _value) > 0.002) [self setValue:system fromUser:NO];
 }
 
