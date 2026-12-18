@@ -1,4 +1,5 @@
 #import "SGBackdrop.h"
+#import <objc/runtime.h>
 
 // Small enough that no shape of the cover survives the scaling back up, large enough to keep the
 // colours where they were in it.
@@ -57,4 +58,20 @@ UIView *SGBackdropMake(CGRect frame, CGFloat bottomAlpha) {
 
 UIImageView *SGBackdropImageView(UIView *backdrop) {
     return (UIImageView *)backdrop.subviews.firstObject;
+}
+
+static char kBackdropKey, kSourceKey;
+
+void SGBackdropInstall(UIView *header, UIImage *image) {
+    UIView *backdrop = objc_getAssociatedObject(header, &kBackdropKey);
+    if (!backdrop) {
+        backdrop = SGBackdropMake(header.bounds, 1);
+        objc_setAssociatedObject(header, &kBackdropKey, backdrop, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (backdrop.superview != header) [header insertSubview:backdrop atIndex:1];
+
+    UIImageView *sample = SGBackdropImageView(backdrop);
+    if (objc_getAssociatedObject(sample, &kSourceKey) == image) return;
+    objc_setAssociatedObject(sample, &kSourceKey, image, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    sample.image = SGBackdropSample(image);
 }

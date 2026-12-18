@@ -35,9 +35,7 @@ SGModRow *SGShownRow(NSString *title, NSString *subtitle, NSString *hideKey) {
 
 // A switch for something the mod adds rather than takes away: off until it is asked for.
 SGModRow *SGOptionRow(NSString *title, NSString *subtitle, NSString *key) {
-    SGModRow *row = SGSwitchRow(title, subtitle, key);
-    row.defaultOn = NO;
-    return row;
+    return SGHideRow(title, subtitle, key);
 }
 
 SGModRow *SGFlagRow(NSString *title, NSString *key) {
@@ -262,11 +260,8 @@ void SGPickColor(NSString *title, NSInteger initial, void (^picked)(NSInteger rg
 // A value on the right and a tap: the Updates row reads its status out of About/Update.m every tick,
 // and a tap asks the site again instead of waiting for the six hour cache to lapse.
 SGModRow *SGStatActionRow(NSString *title, NSString *subtitle, NSString *(^value)(void), void (^action)(void)) {
-    SGModRow *row = [SGModRow new];
-    row.title = title;
-    row.subtitle = subtitle;
+    SGModRow *row = SGActionRow(title, subtitle, action);
     row.value = value;
-    row.action = action;
     return row;
 }
 

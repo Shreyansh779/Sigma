@@ -73,7 +73,7 @@ static void appendModState(NSMutableString *out) {
     }
 }
 
-NSString *SGScreenTree(void) {
+static NSString *SGScreenTree(void) {
     NSMutableString *out = [NSMutableString string];
     UIViewController *root = nil;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
@@ -92,7 +92,7 @@ NSString *SGScreenTree(void) {
     return out;
 }
 
-void SGDumpScreen(NSString *reason) {
+static void SGDumpScreen(NSString *reason) {
     SGLogLong([@"screen dump " stringByAppendingString:reason], SGScreenTree());
 }
 

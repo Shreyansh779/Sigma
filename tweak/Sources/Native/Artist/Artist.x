@@ -236,7 +236,7 @@ static void hideTabBar(UIView *strip) {
 
 #pragma mark - sections
 
-static const struct { __unsafe_unretained NSString *title, *key; BOOL prefix; } sections[] = {
+static const SGNativeSection sections[] = {
     {@"Popular", SGHideArtistPopular, NO},
     {@"Artist pick", SGHideArtistPick, NO},
     {@"Popular releases", SGHideArtistReleases, NO},
@@ -249,24 +249,7 @@ static const struct { __unsafe_unretained NSString *title, *key; BOOL prefix; } 
     {@"Appears on", SGHideArtistAppearsOn, NO},
     {@"Discovered on", SGHideArtistDiscoveredOn, NO},
 };
-
-static BOOL sectionHidden(NSString *title) {
-    for (size_t i = 0; i < sizeof(sections) / sizeof(sections[0]); i++) {
-        NSString *wanted = sections[i].title;
-        BOOL match = sections[i].prefix
-            ? [title.lowercaseString hasPrefix:wanted.lowercaseString]
-            : [title caseInsensitiveCompare:wanted] == NSOrderedSame;
-        if (match) return SGHidden(sections[i].key);
-    }
-    return NO;
-}
-
-static BOOL anySectionSwitch(void) {
-    for (size_t i = 0; i < sizeof(sections) / sizeof(sections[0]); i++) {
-        if (SGHidden(sections[i].key)) return YES;
-    }
-    return NO;
-}
+enum { kSections = sizeof(sections) / sizeof(sections[0]) };
 
 // The heading's title, or @"" for a cell that is not a heading.
 static NSString *headingIn(UIView *cell) {
@@ -292,12 +275,12 @@ static BOOL collapsed(UICollectionViewCell *cell, NSIndexPath *path) {
     }
     if (!onArtistPage(cell)) return NO;
     if (SGHidden(SGHideArtistLikedSongs) && identNamed(cell, @"Components.UI.LikedSongs.Row")) return YES;
-    if (!anySectionSwitch() || !path) return NO;
+    if (!SGNativeAnySectionSwitch(sections, kSections) || !path) return NO;
 
     UICollectionView *list = listOf(cell);
     if (!list) return NO;
     NSString *section = SGNativeSectionOf(list, path, headingIn(cell));
-    return section && sectionHidden(section);
+    return section && SGNativeSectionHidden(sections, kSections, section);
 }
 
 %hook _TtC12Element_List18CollectionViewCell

@@ -138,8 +138,6 @@ static void collapseCover(UIViewController *headerVC, UIView *layout, UIView *co
     dispatch_once(&once, ^{ SGLog(@"playlist header: layout %.0f, header %.0f -> %.0f, guide %.0f", full, before, target, guide.constant); });
 }
 
-static char kBackdropKey, kSourceKey;
-
 // The cover blurred behind the header in place of Spotify's colour wash. The header's background
 // (trees/test6.txt) is a HeaderView under _backgroundViewContainer holding the wash, then a black
 // view that fades in as the page scrolls; the backdrop goes between them so the scroll still darkens
@@ -160,18 +158,7 @@ static void applyBackdrop(UIView *layout) {
     }
     UIView *header = container.subviews.firstObject;
     if (header.subviews.count < 2) return;
-
-    UIView *backdrop = objc_getAssociatedObject(header, &kBackdropKey);
-    if (!backdrop) {
-        backdrop = SGBackdropMake(header.bounds, 1);
-        objc_setAssociatedObject(header, &kBackdropKey, backdrop, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    if (backdrop.superview != header) [header insertSubview:backdrop atIndex:1];
-
-    UIImageView *sample = SGBackdropImageView(backdrop);
-    if (objc_getAssociatedObject(sample, &kSourceKey) == image) return;
-    objc_setAssociatedObject(sample, &kSourceKey, image, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    sample.image = SGBackdropSample(image);
+    SGBackdropInstall(header, image);
 }
 
 %hook _TtC28EncoreConsumerMobile_BaseKit19HeaderContentLayout

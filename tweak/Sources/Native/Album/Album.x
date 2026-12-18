@@ -73,8 +73,6 @@ static BOOL anyButtonSwitch(void) {
 
 #pragma mark - the cover behind the header
 
-static char kBackdropKey, kSourceKey;
-
 static void applyBackdrop(UIView *page) {
     if (!SGFlag(SGKeyAlbumBackdrop, NO)) return;
     __block UIImage *image = nil;
@@ -83,18 +81,7 @@ static void applyBackdrop(UIView *page) {
     });
     UIView *header = page.subviews.firstObject;
     if (!image || ![NSStringFromClass(header.class) containsString:@"HeaderView"]) return;
-
-    UIView *backdrop = objc_getAssociatedObject(header, &kBackdropKey);
-    if (!backdrop) {
-        backdrop = SGBackdropMake(header.bounds, 1);
-        objc_setAssociatedObject(header, &kBackdropKey, backdrop, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    if (backdrop.superview != header) [header insertSubview:backdrop atIndex:1];
-
-    UIImageView *sample = SGBackdropImageView(backdrop);
-    if (objc_getAssociatedObject(sample, &kSourceKey) == image) return;
-    objc_setAssociatedObject(sample, &kSourceKey, image, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    sample.image = SGBackdropSample(image);
+    SGBackdropInstall(header, image);
 }
 
 %hook _TtC28CreativeWorkPlatform_PageKit24CreativeWorkTemplateView
@@ -117,31 +104,14 @@ static void applyBackdrop(UIView *page) {
 
 #pragma mark - sections
 
-static const struct { __unsafe_unretained NSString *title, *key; BOOL prefix; } sections[] = {
+static const SGNativeSection sections[] = {
     {@"More by ", SGHideAlbumMoreBy, YES},
     {@"Related Music Videos", SGHideAlbumVideos, NO},
     {@"Concerts", SGHideAlbumConcerts, NO},
     {@"Merch", SGHideAlbumMerch, NO},
     {@"You might also like", SGHideAlbumYouMightLike, NO},
 };
-
-static BOOL sectionHidden(NSString *title) {
-    for (size_t i = 0; i < sizeof(sections) / sizeof(sections[0]); i++) {
-        NSString *wanted = sections[i].title;
-        BOOL match = sections[i].prefix
-            ? [title.lowercaseString hasPrefix:wanted.lowercaseString]
-            : [title caseInsensitiveCompare:wanted] == NSOrderedSame;
-        if (match) return SGHidden(sections[i].key);
-    }
-    return NO;
-}
-
-static BOOL anySectionSwitch(void) {
-    for (size_t i = 0; i < sizeof(sections) / sizeof(sections[0]); i++) {
-        if (SGHidden(sections[i].key)) return YES;
-    }
-    return NO;
-}
+enum { kSections = sizeof(sections) / sizeof(sections[0]) };
 
 // The heading's title, the copyright's identifier, or @"" for any other cell.
 static NSString *headingIn(UIView *cell) {
@@ -155,7 +125,7 @@ static NSString *headingIn(UIView *cell) {
 }
 
 static BOOL collapsed(UICollectionViewCell *cell, NSIndexPath *path) {
-    if (!path || !anySectionSwitch()) return NO;
+    if (!path || !SGNativeAnySectionSwitch(sections, kSections)) return NO;
     UICollectionView *list = nil;
     for (UIView *v = cell.superview; v; v = v.superview) {
         if ([v isKindOfClass:cell.class]) return NO;   // a card inside a carousel: its row decides
@@ -163,7 +133,7 @@ static BOOL collapsed(UICollectionViewCell *cell, NSIndexPath *path) {
     }
     if (!list || !albumPageOf(list)) return NO;
     NSString *section = SGNativeSectionOf(list, path, headingIn(cell));
-    return section && sectionHidden(section);
+    return section && SGNativeSectionHidden(sections, kSections, section);
 }
 
 %hook _TtC12Element_List18CollectionViewCell

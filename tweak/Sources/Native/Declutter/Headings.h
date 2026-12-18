@@ -10,6 +10,12 @@
 // under, nil above the first heading or while a row between it and its heading is unsized.
 NSString *SGNativeSectionOf(UICollectionView *list, NSIndexPath *path, NSString *heading);
 
+// A page's section switches: a title matched whole, or as a prefix, case ignored.
+typedef struct { __unsafe_unretained NSString *title, *key; BOOL prefix; } SGNativeSection;
+// Whether the first section matching `title` has its switch on.
+BOOL SGNativeSectionHidden(const SGNativeSection *sections, size_t count, NSString *title);
+BOOL SGNativeAnySectionSwitch(const SGNativeSection *sections, size_t count);
+
 // From a list cell's preferredLayoutAttributesFittingAttributes: collapses the row to no height, clipped, or gives
 // a reused row clipped by an earlier collapse its own clipping back. A row another hook has already collapsed
 // (height 0) is left collapsed. Every native page that collapses rows goes through this, so one page's hook

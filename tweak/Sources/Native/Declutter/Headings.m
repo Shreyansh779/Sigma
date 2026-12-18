@@ -1,4 +1,5 @@
 #import "Headings.h"
+#import "Core/SGPrefs.h"
 #import <objc/runtime.h>
 
 // One section of a list: the rows sized so far, the ones that are headings and their titles, and the row count
@@ -115,4 +116,22 @@ NSString *SGNativeSectionOf(UICollectionView *list, NSIndexPath *path, NSString 
     NSUInteger start = [index->starts indexLessThanIndex:item];
     return start != NSNotFound && [index->sized containsIndexesInRange:NSMakeRange(start, item - start + 1)]
         ? index->titles[@(start)] : nil;
+}
+
+BOOL SGNativeSectionHidden(const SGNativeSection *sections, size_t count, NSString *title) {
+    for (size_t i = 0; i < count; i++) {
+        NSString *wanted = sections[i].title;
+        BOOL match = sections[i].prefix
+            ? [title.lowercaseString hasPrefix:wanted.lowercaseString]
+            : [title caseInsensitiveCompare:wanted] == NSOrderedSame;
+        if (match) return SGHidden(sections[i].key);
+    }
+    return NO;
+}
+
+BOOL SGNativeAnySectionSwitch(const SGNativeSection *sections, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        if (SGHidden(sections[i].key)) return YES;
+    }
+    return NO;
 }
