@@ -14,6 +14,7 @@
 #import <pthread.h>
 #import <stdatomic.h>
 #import "Core/SGCore.h"
+#import "Shared/Audio/SGAudioFormat.h"
 #import "Shared/Audio/SGAudioPipeline.h"
 #import "Headers/SPTPlayer.h"
 #import "SpeedPitch.h"
@@ -42,10 +43,6 @@ typedef struct {
 // read by prepareOutput when the pipeline starts or changes the output's format.
 static Format sg_client, sg_hardware;
 
-static BOOL tapped(void) {
-    return SGAudioPipelineTapped();
-}
-
 static float loadFloat(atomic_uint *slot) {
     uint32_t bits = atomic_load(slot);
     float value;
@@ -69,7 +66,7 @@ static double rateOf(Format *format) {
 // Pitch follows speed, as stored, and only where speed applies (the chain). Read fresh so a change in the menu
 // (which calls SGSetPlayerPitchFollowsSpeed) is seen when the unit is next made.
 static BOOL following(void) {
-    return SGEnabled(SGKeyPitchFollowsSpeed) && tapped();
+    return SGEnabled(SGKeyPitchFollowsSpeed) && SGAudioPipelineTapped();
 }
 
 #pragma mark - the render thread: the chain (source domain)
@@ -102,15 +99,6 @@ static bool processPull(UInt32 frames, AudioBufferList *data, OSStatus *status) 
 #pragma mark - the render thread: in place, the fallback, and the gain
 
 static float sg_scratch[kSGTimePitchMaxChannels][kSGTimePitchMaxFrames];
-
-static inline float readSample(const void *data, UInt32 index, UInt32 bytes, BOOL isFloat, UInt32 fraction) {
-    if (bytes == 4) {
-        if (isFloat) return ((const float *)data)[index];
-        int32_t value = ((const int32_t *)data)[index];
-        return fraction ? (float)((double)value / (double)(1u << fraction)) : (float)(value / 2147483648.0);
-    }
-    return ((const int16_t *)data)[index] / 32768.0f;
-}
 
 static inline void writeSample(void *data, UInt32 index, float value, UInt32 bytes, BOOL isFloat, UInt32 fraction) {
     if (bytes == 4 && isFloat) {
@@ -151,7 +139,7 @@ static void shiftInPlace(SGTimePitch *unit, AudioUnitRenderActionFlags *flags, U
         lanes[c] = sg_scratch[c];
         const void *source = data->mBuffers[split ? c : 0].mData;
         for (UInt32 i = 0; i < frames; i++) {
-            lanes[c][i] = silent ? 0 : readSample(source, split ? i : i * channels + c, bytes, isFloat, fraction);
+            lanes[c][i] = silent ? 0 : SGAudioReadSample(source, split ? i : i * channels + c, bytes, isFloat, fraction);
         }
     }
     if (!SGTimePitchProcess(unit, lanes, frames) || direct) return;
@@ -183,7 +171,7 @@ static void scaleInPlace(UInt32 frames, AudioBufferList *data) {
         for (UInt32 c = 0; c < lanes; c++) {
             for (UInt32 i = 0; i < frames; i++) {
                 UInt32 index = split ? i : i * channels + c;
-                writeSample(target, index, readSample(target, index, bytes, isFloat, fraction) * gain, bytes, isFloat, fraction);
+                writeSample(target, index, SGAudioReadSample(target, index, bytes, isFloat, fraction) * gain, bytes, isFloat, fraction);
             }
         }
     }
@@ -195,7 +183,7 @@ static OSStatus rendered(void *refCon, AudioUnitRenderActionFlags *flags, const 
                          UInt32 frames, AudioBufferList *data) {
     if (!(*flags & kAudioUnitRenderAction_PostRender) || bus != 0 || !data || !data->mNumberBuffers || !frames) return noErr;
     scaleInPlace(frames, data);
-    if (tapped() || !atomic_load(&sg_engaged)) return noErr;
+    if (SGAudioPipelineTapped() || !atomic_load(&sg_engaged)) return noErr;
     atomic_store(&sg_busy, true);
     SGTimePitch *unit = atomic_load(&sg_inPlace);
     if (atomic_load(&sg_engaged) && unit) shiftInPlace(unit, flags, frames, data);
@@ -226,7 +214,7 @@ static void readFormat(AudioUnit unit) {
     if (logged++ < 6) SGLog(@"pipeline speed: Spotify's output is %.0f Hz, %u channels, %u bits, flags 0x%x, into the hardware's %.0f Hz, %u channels, %u bits, flags 0x%x, slices of %u, %@",
                             client.mSampleRate, (unsigned)client.mChannelsPerFrame, (unsigned)client.mBitsPerChannel, (unsigned)client.mFormatFlags,
                             hardware.mSampleRate, (unsigned)hardware.mChannelsPerFrame, (unsigned)hardware.mBitsPerChannel, (unsigned)hardware.mFormatFlags,
-                            (unsigned)SGAudioPipelineMaximumFrames(), tapped() ? @"fed through the menu's unit" : @"not taken over");
+                            (unsigned)SGAudioPipelineMaximumFrames(), SGAudioPipelineTapped() ? @"fed through the menu's unit" : @"not taken over");
     (void)clientRead;
 }
 
@@ -254,7 +242,7 @@ static void disengage(void) {
 // one is never freed: the render thread may still hold it. In the chain it pulls the mixer; in place it works on
 // the finished buffer. Pitch follows speed through SGTimePitchSetFollows on the chain's unit.
 static SGTimePitch *unitForFormat(void) {
-    BOOL pull = tapped();
+    BOOL pull = SGAudioPipelineTapped();
     Format *format = pull ? &sg_client : &sg_hardware;
     double rate = rateOf(format);
     UInt32 channels = atomic_load(&format->channels);
@@ -291,7 +279,7 @@ static SGTimePitch *unitForFormat(void) {
 }
 
 static void report(void) {
-    SGTimePitch *unit = atomic_load(tapped() ? &sg_pull : &sg_inPlace);
+    SGTimePitch *unit = atomic_load(SGAudioPipelineTapped() ? &sg_pull : &sg_inPlace);
     if (!unit) return;
     SGLog(@"pipeline speed: %.2fx, %+.0f st, %u underruns, %u failures, largest pull %u, %.1f s of input", sg_speed, sg_semitones,
           SGTimePitchUnderruns(unit), SGTimePitchFailures(unit), SGTimePitchLargestPull(unit),
@@ -325,7 +313,7 @@ static void apply(void) {
         if (!normal && logged++ < 3) SGLog(@"pipeline speed: Spotify's output has not started, or is in a format the unit does not take; nothing to change yet");
         return;
     }
-    SGTimePitchSetRate(unit, tapped() ? sg_speed : 1);
+    SGTimePitchSetRate(unit, SGAudioPipelineTapped() ? sg_speed : 1);
     SGTimePitchSetSemitones(unit, sg_semitones);
     if (!normal && !atomic_load(&sg_engaged)) {
         disengage();
@@ -342,11 +330,11 @@ double SGPlayerSpeed(void) {
 }
 
 BOOL SGPlayerSpeedAllowed(void) {
-    return tapped();
+    return SGAudioPipelineTapped();
 }
 
 void SGSetPlayerSpeed(double speed) {
-    if (!tapped()) return;
+    if (!SGAudioPipelineTapped()) return;
     sg_speed = (float)speed;
     storeFloat(&sg_speedBits, sg_speed);
     apply();
@@ -361,13 +349,13 @@ float SGPlayerPitch(void) {
 }
 
 void SGSetPlayerPitch(float semitones) {
-    if ((!SGAudioPipelineAvailable() && !tapped()) || following()) return;
+    if ((!SGAudioPipelineAvailable() && !SGAudioPipelineTapped()) || following()) return;
     sg_semitones = semitones;
     apply();
 }
 
 BOOL SGPlayerPitchAvailable(void) {
-    return SGAudioPipelineAvailable() || tapped();
+    return SGAudioPipelineAvailable() || SGAudioPipelineTapped();
 }
 
 BOOL SGPlayerPitchFollowsSpeed(void) {
@@ -377,14 +365,13 @@ BOOL SGPlayerPitchFollowsSpeed(void) {
 void SGSetPlayerPitchFollowsSpeed(BOOL follows) {
     SGSetEnabled(SGKeyPitchFollowsSpeed, follows);
     SGTimePitch *unit = atomic_load(&sg_pull);
-    if (unit) SGTimePitchSetFollows(unit, follows && tapped());
+    if (unit) SGTimePitchSetFollows(unit, follows && SGAudioPipelineTapped());
     apply();
 }
 
 #pragma mark - Spotify's clock
 
-// A named group: the legacy hub (SpeedPitch.x) hooks SPTPlayerState.playbackSpeed in the default group, so this
-// one must live apart or the two would mangle to the same symbol. Only one backend's %init ever runs.
+// Spotify's position runs on at the speed this file sets. A named group, %init'd from the %ctor below.
 %group SGPipelineClock
 %hook SPTPlayerState
 - (double)playbackSpeed {

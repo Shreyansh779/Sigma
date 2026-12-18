@@ -164,10 +164,6 @@ static bool stable(double a1, double a2) {
     return isfinite(a1) && isfinite(a2) && fabs(a2) < 1 && fabs(a1) < 1 + a2;
 }
 
-static void copyError(char *error, size_t size, const char *text) {
-    if (error && size) snprintf(error, size, "%s", text);
-}
-
 bool SGDSPParseDDC(const char *text, SGDSPDDC *ddc, char *error, size_t errorSize) {
     memset(ddc, 0, sizeof *ddc);
     static const char *markers[2] = {"SR_44100", "SR_48000"};
@@ -189,7 +185,7 @@ bool SGDSPParseDDC(const char *text, SGDSPDDC *ddc, char *error, size_t errorSiz
     if (!ok) {
         free(numbers[0]);
         free(numbers[1]);
-        copyError(error, errorSize, "Not a ViPER DDC file: it has filters for SR_44100 and SR_48000, five numbers each");
+        SGDSPCopyError(error, errorSize, "Not a ViPER DDC file: it has filters for SR_44100 and SR_48000, five numbers each");
         return false;
     }
     // The feedback's sign: added (y += f1 y1 + f2 y2) unless only subtracted keeps every filter stable.
@@ -217,7 +213,7 @@ bool SGDSPParseDDC(const char *text, SGDSPDDC *ddc, char *error, size_t errorSiz
     free(numbers[1]);
     if (!sign) {
         SGDSPFreeDDC(ddc);
-        copyError(error, errorSize, "The DDC file's filters are not stable either way their feedback is read");
+        SGDSPCopyError(error, errorSize, "The DDC file's filters are not stable either way their feedback is read");
         return false;
     }
     return true;

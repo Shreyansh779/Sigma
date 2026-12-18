@@ -2,11 +2,10 @@
 #import <AudioToolbox/AudioToolbox.h>
 #import <stdbool.h>
 
-// The unified pipeline has one source slot (Shared/Audio/SGAudioPipeline). The legacy hub gave the lossless
-// file swap and Karaoke separate layers — Karaoke's stage pulled its source through the lossless selector. The
-// pipeline keeps that layering in one slot: PlayerSourcePipeline.m owns the slot and runs Karaoke's renderer
-// above the lossless path, so when Karaoke is on it wins and still pulls Spotify's (or the file's) sound through,
-// and when it declines a buffer the slot falls through to the lossless path on its own.
+// The pipeline has one source slot (Shared/Audio/SGAudioPipeline), which layers the lossless file swap and
+// Karaoke: PlayerSourcePipeline.m owns the slot and runs Karaoke's renderer above the lossless path, so when Karaoke
+// is on it wins and still pulls Spotify's (or the file's) sound through, and when it declines a buffer the slot
+// falls through to the lossless path on its own.
 
 // Pulls the chain's source into `data` (two float mono buffers): the lossless-swapped sound when a file is live,
 // otherwise Spotify's mixer. With `sounding`, stops at the first silent source chunk and reports its prefix.

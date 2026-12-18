@@ -7,8 +7,8 @@
 //     SGSingSeparator.m   the STFT around the model: two seconds in, their vocals out, on the faster copy in
 //     SGSingEngine.m      Spotify's mixer pulled ahead of what plays, the vocals separated in the lead, mixed down
 //                         and put where spatial voice holds them
-//     Sing.x              the engine put between Spotify's mixer and its output (through Shared/Player/SpeedPitch.x's
-//                         chain), Spotify's clock and seeks kept true to what plays, the heat, what Sing is doing,
+//     Sing.x              the engine put between Spotify's mixer and its output (the audio pipeline's source slot,
+//                         Shared/Player/PipelineSource.h), Spotify's clock and seeks kept true to what plays, the heat, what Sing is doing,
 //                         and the head's turn for spatial voice (Shared/HeadGestures' motion)
 //     SingSettings.m      the Sing page, and Spatial voice's under it
 //     SGSingCard.m        the Sing page's card: the song, Sing's state, the vocals and the rest traced live, the level

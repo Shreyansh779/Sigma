@@ -46,10 +46,6 @@ static void start(void) {
     NSEEL_init();
 }
 
-static void copyError(char *error, size_t size, const char *text) {
-    if (error && size) snprintf(error, size, "%s", text);
-}
-
 // "sliderN:default<...>" or "sliderN:name=default<...>": the variable set to its default before @init.
 static void sliderDefault(SGDSPLiveprog *liveprog, const char *line, const char *end) {
     const char *p = line + 6;
@@ -100,7 +96,7 @@ static bool compile(SGDSPLiveprog *liveprog, const char *script, char *error, si
     }
     if (current >= 0) ends[current] = script + strlen(script);
     if (!starts[SectionSample]) {
-        copyError(error, errorSize, "No @sample section: Liveprog runs a script's @sample on every sample");
+        SGDSPCopyError(error, errorSize, "No @sample section: Liveprog runs a script's @sample on every sample");
         return false;
     }
     for (int s = 0; s < SectionCount; s++) {
@@ -108,7 +104,7 @@ static bool compile(SGDSPLiveprog *liveprog, const char *script, char *error, si
         size_t length = (size_t)(ends[s] - starts[s]);
         char *code = malloc(length + 1);
         if (!code) {
-            copyError(error, errorSize, "Not enough memory for the script");
+            SGDSPCopyError(error, errorSize, "Not enough memory for the script");
             return false;
         }
         memcpy(code, starts[s], length);
@@ -125,7 +121,7 @@ static bool compile(SGDSPLiveprog *liveprog, const char *script, char *error, si
             } else {
                 snprintf(text, sizeof text, "%s: %s", markers[s], message && *message ? message : "does not compile");
             }
-            copyError(error, errorSize, text);
+            SGDSPCopyError(error, errorSize, text);
             return false;
         }
     }
@@ -138,7 +134,7 @@ SGDSPLiveprog *SGDSPLiveprogCreate(const char *script, double rate, char *error,
     SGDSPLiveprog *liveprog = calloc(1, sizeof *liveprog);
     if (!liveprog || !(liveprog->vm = NSEEL_VM_alloc())) {
         free(liveprog);
-        copyError(error, errorSize, "Not enough memory for the script");
+        SGDSPCopyError(error, errorSize, "Not enough memory for the script");
         return NULL;
     }
     NSEEL_VM_SetGRAM(liveprog->vm, &liveprog->gram);
@@ -149,7 +145,7 @@ SGDSPLiveprog *SGDSPLiveprogCreate(const char *script, double rate, char *error,
     *NSEEL_VM_regvar(liveprog->vm, "srate") = rate;
     *NSEEL_VM_regvar(liveprog->vm, "num_ch") = 2;
     *liveprog->samplesblock = kSGDSPEffectMaxFrames;
-    if (!script) copyError(error, errorSize, "The script could not be read");
+    if (!script) SGDSPCopyError(error, errorSize, "The script could not be read");
     if (!script || !compile(liveprog, script, error, errorSize)) {
         SGDSPLiveprogFree(liveprog);
         return NULL;

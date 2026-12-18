@@ -142,10 +142,10 @@ void SGDSPCompanderResponse(NSArray<NSNumber *> *gains, NSInteger count, double 
 
 #pragma mark - the output's sound, read
 
-// Called on the render thread with what Spotify's music output plays (SGPlayerMusicOutput), after the effects
+// Called on the render thread with what Spotify's music output plays (Shared/Audio/SGAudioPipeline), after the effects
 // (and Speed and pitch, and Sing): each buffer the notify sees, mixed to mono, as floats, in runs of up to 4096
 // frames, at the output's rate; zeros for a buffer marked silent. It runs whether the master switch is on or off,
-// but only once Spotify has started its output, and never when Shared/Player cannot reach Spotify's output. It must not allocate, lock, block or
+// but only once Spotify has started its output, and never when the audio pipeline cannot reach Spotify's output. It must not allocate, lock, block or
 // send an Objective-C message.
 typedef void (*SGAudioOutputReader)(const float *samples, uint32_t count, double sampleRate);
 // One reader at a time; NULL takes it off. Any thread. A reader taken off can still be in a call that began

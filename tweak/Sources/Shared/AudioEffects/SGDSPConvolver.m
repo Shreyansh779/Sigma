@@ -229,10 +229,6 @@ void SGDSPConvolverProcess(SGDSPConvolver *convolver, float *left, float *right)
 
 #pragma mark - reading a response
 
-static void copyError(char *error, size_t size, const char *text) {
-    if (error && size) snprintf(error, size, "%s", text);
-}
-
 // Interleaved float at `rate`, however the file is stored. malloc'd; NULL when it cannot be read.
 static float *readFile(const char *path, double rate, int *channels, size_t *frames) {
     CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)path, (CFIndex)strlen(path), false);
@@ -350,12 +346,12 @@ bool SGDSPReadImpulse(const char *path, double rate, SGDSPImpulseMode mode, SGDS
     size_t frames = 0;
     float *samples = path ? readFile(path, rate, &channels, &frames) : NULL;
     if (!samples) {
-        copyError(error, errorSize, "The impulse response could not be read: a WAV or FLAC file of 1, 2 or 4 channels");
+        SGDSPCopyError(error, errorSize, "The impulse response could not be read: a WAV or FLAC file of 1, 2 or 4 channels");
         return false;
     }
     if (!frames) {
         free(samples);
-        copyError(error, errorSize, "The impulse response is empty");
+        SGDSPCopyError(error, errorSize, "The impulse response is empty");
         return false;
     }
     size_t length = frames < kSGDSPConvolverMaxFrames ? frames : kSGDSPConvolverMaxFrames;
@@ -377,7 +373,7 @@ bool SGDSPReadImpulse(const char *path, double rate, SGDSPImpulseMode mode, SGDS
     if (ok && mode != SGDSPImpulseOriginal) impulse->length = audibleLength(impulse);
     if (!ok) {
         SGDSPFreeImpulse(impulse);
-        copyError(error, errorSize, "Not enough memory for the impulse response");
+        SGDSPCopyError(error, errorSize, "Not enough memory for the impulse response");
         return false;
     }
     // The power each output takes from its paths; the loudest one brought to unity.
@@ -391,7 +387,7 @@ bool SGDSPReadImpulse(const char *path, double rate, SGDSPImpulseMode mode, SGDS
     double loudest = fmax(power[0], power[1]);
     if (!(loudest > 1e-12) || !isfinite(loudest)) {
         SGDSPFreeImpulse(impulse);
-        copyError(error, errorSize, "The impulse response is silent");
+        SGDSPCopyError(error, errorSize, "The impulse response is silent");
         return false;
     }
     float scale = (float)(1 / sqrt(loudest));

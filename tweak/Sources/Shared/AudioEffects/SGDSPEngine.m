@@ -100,10 +100,6 @@ static double loadDouble(const atomic_uint_fast64_t *slot) {
     return value;
 }
 
-static void copyError(char *error, size_t errorSize, const char *text) {
-    if (error && errorSize) snprintf(error, errorSize, "%s", text);
-}
-
 static bool validRate(double rate) {
     return rate >= 8000 && rate <= 384000;
 }
@@ -470,7 +466,7 @@ bool SGDSPEngineSetGraphicEq(SGDSPEngine *engine, bool on, const char *nodes, ch
     SGDSPGraphicCurve curve;
     if (!SGDSPParseGraphicEq(nodes, &curve)) {
         install(engine, SlotGraphicEq, NULL);
-        copyError(error, errorSize, "Not in AutoEq's GraphicEQ format (\"GraphicEQ: 20 -1.2; 21 -1.1; ...\")");
+        SGDSPCopyError(error, errorSize, "Not in AutoEq's GraphicEQ format (\"GraphicEQ: 20 -1.2; 21 -1.1; ...\")");
         return false;
     }
     int taps = 0;
@@ -480,7 +476,7 @@ bool SGDSPEngineSetGraphicEq(SGDSPEngine *engine, bool on, const char *nodes, ch
     SGDSPConvolver *convolver = impulse ? SGDSPConvolverCreate(responses, 1, (size_t)taps) : NULL;
     free(impulse);
     install(engine, SlotGraphicEq, convolver);
-    if (!convolver) copyError(error, errorSize, "Not enough memory for the curve");
+    if (!convolver) SGDSPCopyError(error, errorSize, "Not enough memory for the curve");
     return convolver != NULL;
 }
 
@@ -498,7 +494,7 @@ bool SGDSPEngineSetConvolver(SGDSPEngine *engine, bool on, const char *path, int
     SGDSPConvolver *convolver = SGDSPConvolverCreate((const float *const *)impulse.responses, impulse.paths, impulse.length);
     SGDSPFreeImpulse(&impulse);
     install(engine, SlotConvolver, convolver);
-    if (!convolver) copyError(error, errorSize, "Not enough memory for the impulse response");
+    if (!convolver) SGDSPCopyError(error, errorSize, "Not enough memory for the impulse response");
     return convolver != NULL;
 }
 
@@ -509,7 +505,7 @@ bool SGDSPEngineSetDDC(SGDSPEngine *engine, bool on, const char *text, char *err
     }
     SGDSPDDC ddc;
     if (!text || !SGDSPParseDDC(text, &ddc, error, errorSize)) {
-        if (!text) copyError(error, errorSize, "The DDC file could not be read");
+        if (!text) SGDSPCopyError(error, errorSize, "The DDC file could not be read");
         install(engine, SlotDDC, NULL);
         return false;
     }
@@ -518,7 +514,7 @@ bool SGDSPEngineSetDDC(SGDSPEngine *engine, bool on, const char *text, char *err
     SGDSPFreeDDC(&ddc);
     SGDSPCascade *cascade = sections ? SGDSPCascadeCreate(sections, count) : NULL;
     install(engine, SlotDDC, cascade);
-    if (!cascade) copyError(error, errorSize, "Not enough memory for the DDC file");
+    if (!cascade) SGDSPCopyError(error, errorSize, "Not enough memory for the DDC file");
     return cascade != NULL;
 }
 

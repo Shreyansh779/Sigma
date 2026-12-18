@@ -4,6 +4,12 @@
 #import <stdbool.h>
 #import <stddef.h>
 #import <stdint.h>
+#import <stdio.h>
+
+// `text` into a caller's error buffer, cut to fit; nothing when there is no buffer.
+static inline void SGDSPCopyError(char *error, size_t size, const char *text) {
+    if (error && size) snprintf(error, size, "%s", text);
+}
 
 // y = b0 x + b1 x1 + b2 x2 - a1 y1 - a2 y2, run as transposed direct form II in double.
 typedef struct {

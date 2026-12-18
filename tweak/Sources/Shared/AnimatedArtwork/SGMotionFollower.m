@@ -1,5 +1,5 @@
 // SGMotionFollower (AnimatedArtwork.h): one track's walk of the sources at a time, for the lock screen
-// (LockScreenMotion.x) and the redesign's player (Redesigned/Player/PlayerMotion.x) alike.
+// (LockScreenMotion.x) and the redesign's player (Redesigned/Player/PlayerAnimated.x) alike.
 #import <objc/runtime.h>
 #import "Core/SGCore.h"
 #import "Shared/Player/PlayerState.h"

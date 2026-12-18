@@ -41,7 +41,7 @@
 @property (nonatomic, readonly) double position;
 @property (nonatomic, readonly) double positionAsOfTimestamp;
 @property (nonatomic, readonly) NSDate *timestamp;
-// What position runs on at: 1, or Speed and pitch's speed (Shared/Player/SpeedPitch.x hooks it).
+// What position runs on at: 1, or Speed and pitch's speed (Shared/Player/SpeedPitchPipeline.x hooks it).
 @property (nonatomic, readonly) double playbackSpeed;
 // The track's length, in the same unit as position.
 @property (nonatomic, readonly) double duration;

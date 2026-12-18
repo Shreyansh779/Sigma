@@ -4,8 +4,10 @@
 //
 //     SpeedPitchMenu.x   the expandable row and its two sliders, put into Spotify's context menu, and under
 //                        the redesign the Animated artwork switch under them
-//     SpeedPitch.x       speed and pitch done to Spotify's audio, between its mixer and its speaker unit, and
-//                        Spotify's outputs kept apart, one of them the music's (SGPlayerMusicOutput)
+//     SpeedPitchPipeline.x  speed and pitch done to Spotify's audio, between its mixer and its speaker unit,
+//                           as a stage of the audio pipeline (Shared/Audio/SGAudioPipeline), and the sleep
+//                           timer's gain
+//     PlayerSourcePipeline.m  the pipeline's source slot: the lossless file swap and Karaoke's renderer
 //     SGTimePitch.m      Apple's time and pitch unit, pulling the mixer or working in place
 //
 // Speed and pitch last until Spotify quits; neither is stored.
@@ -16,6 +18,17 @@
 // Whether a context menu sheet is the player's ⋯ card: the first to come up within a few seconds of a tap on
 // the player's more button (SpeedPitchMenu.x watches it under either look); decided once per menu.
 BOOL SGPlayerMenuIsPlayers(UIViewController *menu);
+// The first table in `root`, depth first, `depth` levels down already and no further than six: a context menu
+// sheet's rows.
+static inline UITableView *SGPlayerMenuFindTable(UIView *root, int depth) {
+    if ([root isKindOfClass:UITableView.class]) return (UITableView *)root;
+    if (depth > 5) return nil;
+    for (UIView *child in root.subviews) {
+        UITableView *table = SGPlayerMenuFindTable(child, depth + 1);
+        if (table) return table;
+    }
+    return nil;
+}
 // The next context menu sheet is the player's ⋯ card, as a tap on the ⋯ would make it: for the redesign's ⋯,
 // whose menu runs Spotify's ⋯ action from code (Redesigned/ContextMenu) and keeps the touch from the ⋯.
 void SGPlayerMenuMarkPlayers(void);
@@ -52,7 +65,7 @@ void SGPlayerSetReverb(float amount);
 // redesign is running and its background is Fluid, Animated or Visualizer, the three that share a field),
 // whether it is on, and switching it, which applies at once and is stored as the Background choice (off is
 // Fluid, and from the Visualizer changes nothing). Defined by
-// Redesigned/Player/PlayerMotion.x; NO from the first under the native look.
+// Redesigned/Player/PlayerSettings.m; NO from the first under the native look.
 BOOL SGPlayerMenuOffersAnimatedArtwork(void);
 BOOL SGPlayerMenuAnimatedArtwork(void);
 void SGPlayerMenuSetAnimatedArtwork(BOOL on);

@@ -3,14 +3,13 @@
 //
 // Spotify plays through Core Audio units of its own (AudioUnitDriver2 in the binary: converter, EQ, mixer
 // and a RemoteIO output unit, started with AudioOutputUnitStart), with no Objective-C method between it and
-// the unit, and it can run two such chains at once, one per sample rate. Shared/Player keeps them apart and
-// names the music's output (SGPlayerMusicOutput); that one gets a render notify. After each render the notify
-// reads the buffer bound for the speaker into float lanes, runs the engine over them and writes them back, in
-// place: the way the first version of Pitch worked on the phone. A notify stays on a unit that was the music's
-// once and does nothing there, so one engine never runs on two render threads. Speed and pitch feeds the
-// unit's input, so its sound reaches the notify changed. After the engine, with the switch on or off, the notify
-// hands the music's buffer mixed to mono to one reader (SGAudioSetOutputReader), the player's Visualizer, which
-// only reads it.
+// the unit, and it can run two such chains at once, one per sample rate. The audio pipeline
+// (Shared/Audio/SGAudioPipeline) puts a render notify on the output Spotify started last, the music's, and runs
+// this file's output processor from it. After each render the notify reads the buffer bound for the speaker into
+// float lanes, runs the engine over them and writes them back, in place: the way the first version of Pitch
+// worked on the phone. Speed and pitch feeds the unit's input, so its sound reaches the notify changed. After
+// the engine, with the switch on or off, the notify hands the music's buffer mixed to mono to one reader
+// (SGAudioSetOutputReader), the player's Visualizer, which only reads it.
 //
 // The engine is made the first time the output starts with the master switch on, at the output's rate,
 // and lives as long as Spotify: the render thread may be holding it at any time. With the switch off the
@@ -30,6 +29,7 @@
 #import <stdatomic.h>
 #import "Core/SGCore.h"
 #import "Shared/Player/SpeedPitch.h"
+#import "Shared/Audio/SGAudioFormat.h"
 #import "Shared/Audio/SGAudioPipeline.h"
 #import "AudioEffects.h"
 #import "AudioEffectsApply.h"
@@ -56,7 +56,7 @@ typedef enum { SGOutputUnseen, SGOutputPCM, SGOutputUnsupported } SGOutputState;
 static _Atomic(SGDSPEngine *) sg_engine;       // made once on the queue, never freed
 static atomic_bool sg_running;                 // the switch on and the engine set up for the output
 static atomic_int sg_outputState;
-static BOOL sg_reachable;                      // Shared/Player reaches Spotify's output
+static BOOL sg_reachable;                      // the audio pipeline reaches Spotify's output
 // The format of the buffers the notify gets: the rate, and the layout packed into one word so the render
 // thread never reads half of a change (flags in the low 32 bits, then channels, then bytes per sample).
 static atomic_uint_fast64_t sg_rateBits;
@@ -83,16 +83,7 @@ static double loadDouble(atomic_uint_fast64_t *slot) {
 
 static float sg_left[kScratchFrames], sg_right[kScratchFrames];
 
-static inline float readSample(const void *data, UInt32 index, UInt32 bytes, BOOL isFloat, UInt32 fraction) {
-    if (bytes == 4) {
-        if (isFloat) return ((const float *)data)[index];
-        int32_t value = ((const int32_t *)data)[index];
-        return fraction ? (float)((double)value / (double)(1u << fraction)) : (float)(value / 2147483648.0);
-    }
-    return ((const int16_t *)data)[index] / 32768.0f;
-}
-
-// The same scale back as readSample's, rounded, so 16-bit samples the effects leave alone come back exact.
+// The same scale back as SGAudioReadSample's, rounded, so 16-bit samples the effects leave alone come back exact.
 static inline void writeSample(void *data, UInt32 index, float value, UInt32 bytes, BOOL isFloat, UInt32 fraction) {
     if (bytes == 4 && isFloat) {
         ((float *)data)[index] = value;
@@ -111,27 +102,17 @@ static BOOL anySound(const float *samples, UInt32 count) {
     return NO;
 }
 
-static BOOL laidOut(const AudioBufferList *data, UInt32 frames, UInt32 channels, UInt32 bytes, BOOL split) {
-    BOOL fits = split ? data->mNumberBuffers == channels : data->mNumberBuffers == 1 && data->mBuffers[0].mNumberChannels == channels;
-    for (UInt32 b = 0; fits && b < data->mNumberBuffers; b++) {
-        fits = data->mBuffers[b].mData && data->mBuffers[b].mDataByteSize == frames * bytes * (split ? 1 : channels);
-    }
-    return fits;
-}
-
 // The buffer through the engine in place, whatever its format: the buffers themselves as the engine's lanes
 // when they are float, one per channel (the hardware's usual), otherwise read into the scratch lanes and
 // written back. The first two channels are the engine's; a mono output is fed to both and gets their mean.
 static void processBuffer(SGDSPEngine *engine, AudioUnitRenderActionFlags *flags, UInt32 frames, AudioBufferList *data) {
-    uint64_t layout = atomic_load_explicit(&sg_layout, memory_order_relaxed);
-    UInt32 formatFlags = (UInt32)layout, channels = (UInt32)(layout >> 32) & 0xffff, bytes = (UInt32)(layout >> 48);
-    BOOL isFloat = (formatFlags & kAudioFormatFlagIsFloat) != 0;
-    BOOL split = (formatFlags & kAudioFormatFlagIsNonInterleaved) != 0;
-    UInt32 fraction = (formatFlags & kLinearPCMFormatFlagsSampleFractionMask) >> kLinearPCMFormatFlagsSampleFractionShift;
+    SGAudioLayout layout = SGAudioLayoutUnpack(atomic_load_explicit(&sg_layout, memory_order_relaxed));
+    UInt32 channels = layout.channels, bytes = layout.bytes, fraction = layout.fraction;
+    BOOL isFloat = layout.isFloat, split = layout.split;
     if ((bytes != 2 && bytes != 4) || channels < 1) return;
     // Buffers not laid out as the format says are left alone rather than read as noise: the format read at
     // the start can be a moment old.
-    if (!laidOut(data, frames, channels, bytes, split)) {
+    if (!SGAudioBuffersFit(data, frames, channels, bytes, split)) {
         atomic_fetch_add_explicit(&sg_skipped, 1, memory_order_relaxed);
         return;
     }
@@ -154,8 +135,8 @@ static void processBuffer(SGDSPEngine *engine, AudioUnitRenderActionFlags *flags
             UInt32 stride = split ? 1 : channels, secondOffset = !split && channels > 1 ? 1 : 0;
             for (UInt32 i = 0; i < count; i++) {
                 UInt32 at = (done + i) * stride;
-                sg_left[i] = silent ? 0 : readSample(first, at, bytes, isFloat, fraction);
-                sg_right[i] = silent ? 0 : readSample(second, at + secondOffset, bytes, isFloat, fraction);
+                sg_left[i] = silent ? 0 : SGAudioReadSample(first, at, bytes, isFloat, fraction);
+                sg_right[i] = silent ? 0 : SGAudioReadSample(second, at + secondOffset, bytes, isFloat, fraction);
             }
             SGDSPEngineProcess(engine, sg_left, sg_right, count);
             loud = loud || !silent || anySound(sg_left, count) || anySound(sg_right, count);
@@ -186,11 +167,10 @@ void SGAudioSetOutputReader(SGAudioOutputReader reader) {
 
 // The buffer, as the effects left it, mixed to mono for the reader: its first two channels, or its one.
 static void readOut(SGAudioOutputReader reader, AudioUnitRenderActionFlags flags, UInt32 frames, const AudioBufferList *data) {
-    uint64_t layout = atomic_load_explicit(&sg_layout, memory_order_relaxed);
-    UInt32 formatFlags = (UInt32)layout, channels = (UInt32)(layout >> 32) & 0xffff, bytes = (UInt32)(layout >> 48);
-    BOOL isFloat = (formatFlags & kAudioFormatFlagIsFloat) != 0, split = (formatFlags & kAudioFormatFlagIsNonInterleaved) != 0;
-    UInt32 fraction = (formatFlags & kLinearPCMFormatFlagsSampleFractionMask) >> kLinearPCMFormatFlagsSampleFractionShift;
-    if ((bytes != 2 && bytes != 4) || channels < 1 || !laidOut(data, frames, channels, bytes, split)) return;
+    SGAudioLayout layout = SGAudioLayoutUnpack(atomic_load_explicit(&sg_layout, memory_order_relaxed));
+    UInt32 channels = layout.channels, bytes = layout.bytes, fraction = layout.fraction;
+    BOOL isFloat = layout.isFloat, split = layout.split;
+    if ((bytes != 2 && bytes != 4) || channels < 1 || !SGAudioBuffersFit(data, frames, channels, bytes, split)) return;
     BOOL silent = (flags & kAudioUnitRenderAction_OutputIsSilence) != 0;
     double rate = loadDouble(&sg_rateBits);
     const void *first = data->mBuffers[0].mData, *second = split && channels > 1 ? data->mBuffers[1].mData : first;
@@ -199,7 +179,7 @@ static void readOut(SGAudioOutputReader reader, AudioUnitRenderActionFlags flags
         UInt32 count = MIN(frames - done, (UInt32)kScratchFrames);
         for (UInt32 i = 0; i < count; i++) {
             UInt32 at = (done + i) * stride;
-            sg_mono[i] = silent ? 0 : 0.5f * (readSample(first, at, bytes, isFloat, fraction) + readSample(second, at + secondOffset, bytes, isFloat, fraction));
+            sg_mono[i] = silent ? 0 : 0.5f * (SGAudioReadSample(first, at, bytes, isFloat, fraction) + SGAudioReadSample(second, at + secondOffset, bytes, isFloat, fraction));
         }
         reader(sg_mono, count, rate);
         done += count;
@@ -207,7 +187,7 @@ static void readOut(SGAudioOutputReader reader, AudioUnitRenderActionFlags flags
 }
 
 // The engine over the finished buffer, then the mono read for the Visualizer. The render thread, on the music's
-// output only — the legacy tap checks that by unit, the pipeline hands only that output here.
+// output only: the pipeline hands only that output here.
 static void processAndRead(AudioUnitRenderActionFlags *flags, UInt32 frames, AudioBufferList *data) {
     if (atomic_load_explicit(&sg_running, memory_order_acquire)) {
         SGDSPEngine *engine = atomic_load_explicit(&sg_engine, memory_order_acquire);
@@ -229,37 +209,20 @@ static OSStatus outputEffects(void *refCon, AudioUnitRenderActionFlags *flags, c
 
 #pragma mark - Spotify's audio thread
 
-static NSString *fourCC(UInt32 code) {
-    char text[5] = {(char)(code >> 24), (char)(code >> 16), (char)(code >> 8), (char)code, 0};
-    return @(text);
-}
-
-static NSString *formatText(AudioStreamBasicDescription format) {
-    if (format.mFormatID != kAudioFormatLinearPCM) return [NSString stringWithFormat:@"'%@'", fourCC(format.mFormatID)];
-    return [NSString stringWithFormat:@"%.0f Hz, %u channels, %u-bit %@%@", format.mSampleRate, (unsigned)format.mChannelsPerFrame,
-            (unsigned)format.mBitsPerChannel, (format.mFormatFlags & kAudioFormatFlagIsFloat) ? @"float" : @"integer",
-            (format.mFormatFlags & kAudioFormatFlagIsNonInterleaved) ? @", a buffer per channel" : @", interleaved"];
-}
-
 // The format the notify's buffers are in, which is the RemoteIO unit's output side (element 0, output scope):
 // the hardware's, not the one Spotify hands the unit (the input scope). In the simulator a 44.1 kHz client
 // comes out at 48 kHz, and a 16-bit interleaved one as float, a buffer per channel (harness/audio-effects/sim).
 // Answers whether the engine can take it.
 static BOOL readFormat(AudioUnit unit) {
-    AudioStreamBasicDescription format = {0}, client = {0};
-    UInt32 size = sizeof format;
-    OSStatus status = AudioUnitGetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &format, &size);
-    size = sizeof client;
-    AudioUnitGetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &client, &size);
-    UInt32 bytes = format.mBitsPerChannel / 8;
-    BOOL takes = status == noErr && format.mFormatID == kAudioFormatLinearPCM && format.mSampleRate > 0 && format.mChannelsPerFrame >= 1
-                 && (bytes == 2 || bytes == 4) && ((format.mFormatFlags & kAudioFormatFlagIsFloat) || (format.mFormatFlags & kAudioFormatFlagIsSignedInteger));
+    AudioStreamBasicDescription format, client;
+    OSStatus status;
+    BOOL takes = SGAudioReadOutputFormat(unit, &format, &client, &status);
     // Spotify starts its output again after every pause; the format is logged when it is not the last one.
     // Spotify's thread and a format change's may both be here.
     static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
     static NSString *logged;
-    NSString *text = [NSString stringWithFormat:@"dsp: Spotify's output renders %@, from %@ Spotify hands it%@", formatText(format),
-                      formatText(client), takes ? @"" : [NSString stringWithFormat:@"; not a format the engine takes (status %d), its sound passes as it is", (int)status]];
+    NSString *text = [NSString stringWithFormat:@"dsp: Spotify's output renders %@, from %@ Spotify hands it%@", SGAudioFormatText(format),
+                      SGAudioFormatText(client), takes ? @"" : [NSString stringWithFormat:@"; not a format the engine takes (status %d), its sound passes as it is", (int)status]];
     os_unfair_lock_lock(&lock);
     BOOL changed = ![text isEqualToString:logged];
     logged = text;
@@ -271,7 +234,7 @@ static BOOL readFormat(AudioUnit unit) {
         return NO;
     }
     storeDouble(&sg_rateBits, format.mSampleRate);
-    atomic_store(&sg_layout, (uint64_t)format.mFormatFlags | (uint64_t)(format.mChannelsPerFrame & 0xffff) << 32 | (uint64_t)bytes << 48);
+    atomic_store(&sg_layout, SGAudioLayoutPack(format));
     atomic_store(&sg_outputState, SGOutputPCM);
     // The engine is made, or follows a new rate, when the switch is on.
     dispatch_async(dispatch_get_main_queue(), ^{

@@ -3,15 +3,15 @@
 //
 // Spotify plays through Core Audio units of its own (AudioUnitDriver2 in the binary: converter, EQ, mixer
 // and a RemoteIO output unit, started with AudioOutputUnitStart(_outputUnit)), with no Objective-C
-// method between it and the unit, and it can run two such chains at once, one per sample rate. Shared/Player
-// keeps them apart and names the music's output (SGPlayerMusicOutput), and that one gets a render notify:
-// after each render, the buffer bound for the speaker is mixed to mono and handed to the analyzer
-// (SGMusicAnalyzer.h) on the render thread, which puts what it hears into a ring of events. A notify stays on
-// a unit that was the music's once and does nothing there, so the one analyzer never hears two outputs. That
-// buffer is in the unit's output format, the hardware's, not the one Spotify hands the unit (in the simulator
-// 48 kHz float with a buffer per channel, whatever the client: harness/audio-effects/sim, harness/haptics/sim),
-// so the analyzer runs at the hardware's rate, and Shared/Player says when it changes. The render timestamp says when
-// that buffer reaches the output; AVAudioSession's output latency (large over Bluetooth) is added, so
+// method between it and the unit, and it can run two such chains at once, one per sample rate. The audio
+// pipeline (Shared/Audio/SGAudioPipeline) puts a render notify on the output Spotify started last, the music's,
+// and runs this file's output processor from it: after each render, the buffer bound for the speaker is mixed
+// to mono and handed to the analyzer (SGMusicAnalyzer.h) on the render thread, which puts what it hears into a
+// ring of events. That buffer is in the unit's output format, the hardware's, not the one Spotify hands the unit
+// (in the simulator 48 kHz float with a buffer per channel, whatever the client: harness/audio-effects/sim,
+// harness/haptics/sim), so the analyzer runs at the hardware's rate, and the pipeline says when it changes
+// (prepareHaptics). The render timestamp says when that buffer reaches the output; AVAudioSession's output
+// latency (large over Bluetooth) is added, so
 // a tap lands when its drum is heard. A thread of this file's own takes the events off the ring and
 // schedules them with Core Haptics at those times: each hit a transient, the rumble one looping
 // continuous event whose intensity follows the level. The strength scales both as they are played, and
@@ -41,6 +41,7 @@
 #import <stdatomic.h>
 #import "Core/SGCore.h"
 #import "Shared/Player/SpeedPitch.h"
+#import "Shared/Audio/SGAudioFormat.h"
 #import "Shared/Audio/SGAudioPipeline.h"
 #import "Haptics.h"
 #import "SGMusicAnalyzer.h"
@@ -114,32 +115,17 @@ static void pushEvent(const SGMusicEvent *event, void *context) {
     atomic_store_explicit(&sg_head, head + 1, memory_order_relaxed);
 }
 
-static inline float sampleAt(const void *data, UInt32 index, UInt32 bytes, BOOL isFloat, UInt32 fraction) {
-    if (bytes == 4) {
-        if (isFloat) return ((const float *)data)[index];
-        int32_t value = ((const int32_t *)data)[index];
-        return fraction ? (float)((double)value / (double)(1u << fraction)) : (float)(value / 2147483648.0);
-    }
-    return ((const int16_t *)data)[index] / 32768.0f;
-}
-
 // The hardware's format is float with a buffer per channel, but it is read rather than assumed (readFormat),
 // and buffers not laid out the way it says are left alone rather than read as noise: the format read at the
 // start can be a moment old. The render thread, on the music's output only.
 static void analyze(AudioUnitRenderActionFlags *flags, const AudioTimeStamp *timestamp, UInt32 frames, AudioBufferList *data) {
     if (*flags & kAudioUnitRenderAction_OutputIsSilence) return;
 
-    uint64_t layout = atomic_load_explicit(&sg_layout, memory_order_relaxed);
-    UInt32 formatFlags = (UInt32)layout, channels = (UInt32)(layout >> 32) & 0xffff, bytes = (UInt32)(layout >> 48);
-    BOOL isFloat = (formatFlags & kAudioFormatFlagIsFloat) != 0;
-    BOOL split = (formatFlags & kAudioFormatFlagIsNonInterleaved) != 0;
-    UInt32 fraction = (formatFlags & kLinearPCMFormatFlagsSampleFractionMask) >> kLinearPCMFormatFlagsSampleFractionShift;
+    SGAudioLayout layout = SGAudioLayoutUnpack(atomic_load_explicit(&sg_layout, memory_order_relaxed));
+    UInt32 channels = layout.channels, bytes = layout.bytes, fraction = layout.fraction;
+    BOOL isFloat = layout.isFloat, split = layout.split;
     if ((bytes != 2 && bytes != 4) || channels < 1) return;
-    BOOL fits = split ? data->mNumberBuffers == channels : data->mNumberBuffers == 1 && data->mBuffers[0].mNumberChannels == channels;
-    for (UInt32 b = 0; fits && b < data->mNumberBuffers; b++) {
-        fits = data->mBuffers[b].mData && data->mBuffers[b].mDataByteSize == frames * bytes * (split ? 1 : channels);
-    }
-    if (!fits) {
+    if (!SGAudioBuffersFit(data, frames, channels, bytes, split)) {
         atomic_fetch_add_explicit(&sg_skipped, 1, memory_order_relaxed);
         return;
     }
@@ -166,7 +152,7 @@ static void analyze(AudioUnitRenderActionFlags *flags, const AudioTimeStamp *tim
         UInt32 count = MIN(frames - done, (UInt32)kMonoFrames);
         for (UInt32 i = 0; i < count; i++) {
             UInt32 at = (done + i) * stride;
-            sg_mono[i] = 0.5f * (sampleAt(left, at, bytes, isFloat, fraction) + sampleAt(right, at + rightOffset, bytes, isFloat, fraction));
+            sg_mono[i] = 0.5f * (SGAudioReadSample(left, at, bytes, isFloat, fraction) + SGAudioReadSample(right, at + rightOffset, bytes, isFloat, fraction));
         }
         uint64_t chunkTime = hostTime + (uint64_t)(done / sampleRate / sg_secondsPerTick);
         SGMusicAnalyzerProcess(&sg_analyzer, sg_mono, count, chunkTime, pushEvent, NULL);
@@ -187,36 +173,19 @@ static OSStatus outputHaptics(void *refCon, AudioUnitRenderActionFlags *flags, c
 
 #pragma mark - the output unit
 
-static NSString *fourCC(UInt32 code) {
-    char text[5] = {(char)(code >> 24), (char)(code >> 16), (char)(code >> 8), (char)code, 0};
-    return @(text);
-}
-
-static NSString *formatText(AudioStreamBasicDescription format) {
-    if (format.mFormatID != kAudioFormatLinearPCM) return [NSString stringWithFormat:@"'%@'", fourCC(format.mFormatID)];
-    return [NSString stringWithFormat:@"%.0f Hz, %u channels, %u-bit %@%@", format.mSampleRate, (unsigned)format.mChannelsPerFrame,
-            (unsigned)format.mBitsPerChannel, (format.mFormatFlags & kAudioFormatFlagIsFloat) ? @"float" : @"integer",
-            (format.mFormatFlags & kAudioFormatFlagIsNonInterleaved) ? @", a buffer per channel" : @", interleaved"];
-}
-
 // The format the notify's buffers are in: the RemoteIO unit's output side (element 0, output scope), the
 // hardware's, not the one Spotify hands the unit (the input scope). A format the analyzer cannot read
 // leaves the buffers alone.
 static void readFormat(AudioUnit unit) {
-    AudioStreamBasicDescription format = {0}, client = {0};
-    UInt32 size = sizeof format;
-    OSStatus status = AudioUnitGetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &format, &size);
-    size = sizeof client;
-    AudioUnitGetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &client, &size);
-    UInt32 bytes = format.mBitsPerChannel / 8;
-    BOOL takes = status == noErr && format.mFormatID == kAudioFormatLinearPCM && format.mSampleRate > 0 && format.mChannelsPerFrame >= 1
-                 && (bytes == 2 || bytes == 4) && ((format.mFormatFlags & kAudioFormatFlagIsFloat) || (format.mFormatFlags & kAudioFormatFlagIsSignedInteger));
+    AudioStreamBasicDescription format, client;
+    OSStatus status;
+    BOOL takes = SGAudioReadOutputFormat(unit, &format, &client, &status);
     // Spotify starts its output again after every pause; the format is logged when it is not the last one.
     // Spotify's thread and a format change's may both be here.
     static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
     static NSString *logged;
-    NSString *text = [NSString stringWithFormat:@"music haptics: listening to Spotify's output at %@, from %@ Spotify hands it%@", formatText(format),
-                      formatText(client), takes ? @"" : [NSString stringWithFormat:@"; not a format the analyzer reads (status %d), nothing plays", (int)status]];
+    NSString *text = [NSString stringWithFormat:@"music haptics: listening to Spotify's output at %@, from %@ Spotify hands it%@", SGAudioFormatText(format),
+                      SGAudioFormatText(client), takes ? @"" : [NSString stringWithFormat:@"; not a format the analyzer reads (status %d), nothing plays", (int)status]];
     os_unfair_lock_lock(&lock);
     BOOL changed = ![text isEqualToString:logged];
     logged = text;
@@ -227,7 +196,7 @@ static void readFormat(AudioUnit unit) {
         return;
     }
     storeDouble(&sg_sampleRateBits, format.mSampleRate);
-    atomic_store(&sg_layout, (uint64_t)format.mFormatFlags | (uint64_t)(format.mChannelsPerFrame & 0xffff) << 32 | (uint64_t)bytes << 48);
+    atomic_store(&sg_layout, SGAudioLayoutPack(format));
 }
 
 // Pipeline tap (SGAudioStageHaptics prepare): the pipeline calls this with the music output at every start or

@@ -45,8 +45,7 @@ static OSStatus losslessPull(void *context, UInt32 frames, AudioBufferList *data
     if (!selector) return noErr;
     uint64_t frame = atomic_load(&sg_frame);
     // Only a fully-sounded buffer carries the file swap, so a partly-silent look-ahead buffer (Karaoke reading
-    // past what Spotify has decoded) is not swapped ahead of the song — matching the legacy chain, which stopped
-    // the selector at the first silence.
+    // past what Spotify has decoded) is not swapped ahead of the song.
     if (sounded == frames) selector(NULL, atomic_load(&sg_epoch), (double)frame, sg_rate, frames, data);
     atomic_fetch_add(&sg_frame, frames);
     return noErr;

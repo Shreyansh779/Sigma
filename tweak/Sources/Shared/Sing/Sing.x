@@ -2,12 +2,12 @@
 // loaded while the mic is on, Spotify's clock and seeks kept true to what plays, the heat, and what Sing is
 // doing for the button and the page.
 //
-// The engine sits in the chain Speed and pitch takes over (Shared/Player/SpeedPitch.x): its stage is handed
-// the mixer's pull, so the engine can pull the mixer ahead of what plays. It takes Spotify's sound as Spotify
-// hands it to the music's output, whose format this file reads each time Shared/Player says that output changed,
-// started again or changed format (SGPlayerWatchMusicOutput; voice search's unit or a second chain's is not the
-// music's): Sing needs it at the model's 44.1 kHz, float, a buffer per channel, two channels, and otherwise passes
-// it as it is. A new output or a new format drops the sound held ahead, which was in the old one.
+// The engine sits in the audio pipeline's source slot (Shared/Audio/SGAudioPipeline, Shared/Player/PipelineSource.h),
+// between Spotify's mixer and its output: its renderer is handed the mixer's pull, so the engine can pull the mixer
+// ahead of what plays. It takes Spotify's sound as Spotify hands it to the music's output, whose format this file
+// reads each time the pipeline starts that output or its format changes (prepareSing): Sing needs it at the
+// model's 44.1 kHz, float, a buffer per channel, two channels, and otherwise passes it as it is. A new output or a
+// new format drops the sound held ahead, which was in the old one.
 //
 // The lead is sound Spotify's decoder has handed over and the speaker has not played yet, and Spotify's clock
 // counts what the decoder handed over when the player reports. -[SPTPlayerState position] is [self
@@ -99,14 +99,13 @@ static atomic_bool sg_staged;               // the stage has run: Spotify's soun
 static atomic_bool sg_formatRefused;        // the stage was handed buffers it does not take
 static atomic_bool sg_outputStarted;        // Spotify has started or connected the music's output
 static atomic_bool sg_rendered;             // the stage ran since tick last looked
-static BOOL sg_outputReachable;             // Shared/Player watches the music's output for Sing
+static BOOL sg_outputReachable;             // the audio pipeline watches the music's output for Sing
 
 #pragma mark - the render thread
 
-// Karaoke's render in the pipeline's source slot
-// (Shared/Player/PipelineSource), above the lossless swap. `pull` is the lossless-applied source pull, so a file
-// still swaps in under Karaoke, matching the legacy stage pulling through the source selector. Returns false to
-// leave the buffer to the lossless path when there is no engine or the format is not one Sing takes.
+// Karaoke's render in the pipeline's source slot (Shared/Player/PipelineSource), above the lossless swap. `pull` is
+// the lossless-applied source pull, so a file still swaps in under Karaoke. Returns false to leave the buffer to
+// the lossless path when there is no engine or the format is not one Sing takes.
 typedef struct {
     SGPipelineSourcePull pull;
     void *context;
@@ -139,8 +138,8 @@ static bool singRender(UInt32 frames, AudioBufferList *data, SGPipelineSourcePul
 #pragma mark - Spotify's audio thread
 
 // The music's output format: whether Sing takes it (44.1 kHz, float, a buffer per channel, two channels), and
-// the engine flushed when it changed so the sound held ahead for the old one is dropped. Shared by the legacy
-// output watcher and the pipeline's prepare hook.
+// the engine flushed when it changed so the sound held ahead for the old one is dropped. From the pipeline's
+// prepare hook.
 static void applyFormat(AudioUnit output, BOOL known, AudioStreamBasicDescription format) {
     static AudioUnit last;
     static AudioStreamBasicDescription lastFormat;

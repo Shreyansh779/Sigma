@@ -1,6 +1,6 @@
 // The player's more menu gets Speed and pitch, under either look: one row in Spotify's own context menu
 // sheet that opens, right there in the sheet, onto two sliders, the playback speed and the pitch
-// (SpeedPitch.x applies them).
+// (SpeedPitchPipeline.x applies them).
 //
 // The sheet is Spotify's ContextMenu_InternalImpl.ContextMenuViewController, a table of its rows
 // (ContextMenuTableView, sized to its content). Its rows come from Swift item factories with no way in,
@@ -24,7 +24,7 @@
 // quits.
 //
 // Under the redesign, with the player's background Fluid or Animated, a row under the block switches
-// Animated artwork (SpeedPitch.h), which the redesign's PlayerMotion.x defines.
+// Animated artwork (SpeedPitch.h), which the redesign's PlayerSettings.m defines.
 //
 // The redesign shows the player's sheet as the system menu, with speed, pitch, reverb and Animated artwork
 // as items of its own (Redesigned/Player/PlayerMenu.m), so the block stays out of a sheet shown that way
@@ -616,16 +616,6 @@ static void logStructure(UIView *view, int depth, NSMutableString *out) {
     }
 }
 
-static UITableView *findTable(UIView *root, int depth) {
-    if ([root isKindOfClass:UITableView.class]) return (UITableView *)root;
-    if (depth > 5) return nil;
-    for (UIView *child in root.subviews) {
-        UITableView *table = findTable(child, depth + 1);
-        if (table) return table;
-    }
-    return nil;
-}
-
 static BOOL isPlayerMenu(UIViewController *menu) {
     NSNumber *decided = objc_getAssociatedObject(menu, &kDecidedKey);
     if (decided) return decided.boolValue;
@@ -683,7 +673,7 @@ static void noteRows(UIViewController *menu, UITableView *table) {
 static void watchRows(UIViewController *menu) {
     if (objc_getAssociatedObject(menu, &kShownAtKey)) return;
     objc_setAssociatedObject(menu, &kShownAtKey, @(CACurrentMediaTime()), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    UITableView *table = findTable(menu.view, 0);
+    UITableView *table = SGPlayerMenuFindTable(menu.view, 0);
     if (table && rowCount(table)) {
         objc_setAssociatedObject(menu, &kRowsInKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         return;
@@ -694,7 +684,7 @@ static void watchRows(UIViewController *menu) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(wait.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             UIViewController *shown = weakMenu;
             if (!shown.viewIfLoaded.window || objc_getAssociatedObject(shown, &kRowsInKey)) return;
-            UITableView *rows = findTable(shown.view, 0);
+            UITableView *rows = SGPlayerMenuFindTable(shown.view, 0);
             noteRows(shown, rows);
             if (objc_getAssociatedObject(shown, &kRowsInKey)) return;
             SGLog(@"speed and pitch: no rows of Spotify's %@ s after the menu appeared (this check ran %.2f s late), spinner %@, table %.0fx%.0f holding %.0f",
@@ -709,7 +699,7 @@ static void install(UIViewController *menu) {
     if (!root || !isPlayerMenu(menu)) return;
     // Shown as the system menu, whose own items are speed, pitch and reverb.
     if (SGPlayerMenuReplaced(menu)) return;
-    UITableView *table = findTable(root, 0);
+    UITableView *table = SGPlayerMenuFindTable(root, 0);
     SGSpeedPitchView *block = objc_getAssociatedObject(menu, &kBlockKey);
     if (!table) {
         static int logged;

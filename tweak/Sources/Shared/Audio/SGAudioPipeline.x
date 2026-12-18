@@ -1,5 +1,4 @@
 #import "Shared/Audio/SGAudioPipeline.h"
-#import "Shared/Audio/SGAudioSourceQueue.h"
 #import "Core/SGLog.h"
 #import "Core/SGRebind.h"
 #import <pthread.h>
@@ -10,12 +9,10 @@ static _Atomic(const SGAudioProcessor *) processors[SGAudioStageCount];
 static _Atomic(SGAudioPullProcessor) pullProcessor;
 static SGAudioSourceProcessor sourceProcessor; // protected by gate
 static void *sourceContext;
-static _Atomic(void *) attachedSourceContext;
 static _Atomic(AudioUnit) sourceUnit, outputUnit;
 static atomic_uint sourceBus, maximumFrames = 1024;
 static Float64 sourceTime; // sole render consumer
 static UInt32 sourceChannels;
-static struct { AudioUnit unit; AURenderCallbackStruct callback; } sourceCallbacks[8]; // protected by gate
 static OSStatus (*originalSet)(AudioUnit, AudioUnitPropertyID, AudioUnitScope, AudioUnitElement, const void *, UInt32);
 static OSStatus (*originalStart)(AudioUnit);
 static OSStatus (*originalDispose)(AudioComponentInstance);
@@ -47,46 +44,35 @@ static bool enterRender(void) {
 static void leaveRender(void) { inRender = false; atomic_fetch_and(&gate, ~rendering); }
 static void replaceSourceProcessor(SGAudioSourceProcessor processor, void *context) {
     sourceProcessor = processor; sourceContext = context;
-    atomic_store(&attachedSourceContext, processor ? context : NULL);
-}
-bool SGAudioPipelineSourceProcessorAttached(void *context) {
-    return context && context == atomic_load(&attachedSourceContext);
 }
 
 bool SGAudioPipelineAvailable(void) { return atomic_load(&available); }
 bool SGAudioPipelineTapped(void) { return atomic_load(&sourceUnit) != NULL; }
 UInt32 SGAudioPipelineMaximumFrames(void) { return atomic_load(&maximumFrames); }
 void SGAudioPipelineSetPullProcessor(SGAudioPullProcessor processor) { atomic_store(&pullProcessor, processor); }
+// The source unit's output format. Off the render thread, inside a change.
+static bool readSourceFormat(AudioStreamBasicDescription *format) {
+    AudioUnit source = atomic_load(&sourceUnit);
+    UInt32 size = sizeof *format;
+    return source && AudioUnitGetProperty(source, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output,
+        atomic_load(&sourceBus), format, &size) == noErr;
+}
 bool SGAudioPipelineSetSourceProcessor(SGAudioSourceProcessor processor, void *context) {
     if (inRender) return false;
     beginChange();
     if (processor) {
-        AudioUnit source = atomic_load(&sourceUnit);
         AudioStreamBasicDescription format = {0};
-        UInt32 size = sizeof format;
-        bool supported = source && AudioUnitGetProperty(source, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output,
-            atomic_load(&sourceBus), &format, &size) == noErr && format.mSampleRate == 44100 && format.mChannelsPerFrame == 2;
+        bool supported = readSourceFormat(&format) && format.mSampleRate == 44100 && format.mChannelsPerFrame == 2;
         if (!supported) { endChange(); return false; }
     }
     replaceSourceProcessor(processor, context);
     endChange();
     return true;
 }
-bool SGAudioPipelineClearSourceProcessor(void *context) {
-    if (inRender) return false;
-    beginChange();
-    bool matches = sourceContext == context;
-    if (matches) replaceSourceProcessor(NULL, NULL);
-    endChange();
-    return matches;
-}
 bool SGAudioPipelineSourceFormat(AudioStreamBasicDescription *format) {
     if (inRender || !format) return false;
     beginChange();
-    AudioUnit source = atomic_load(&sourceUnit);
-    UInt32 size = sizeof *format;
-    bool valid = source && AudioUnitGetProperty(source, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output,
-        atomic_load(&sourceBus), format, &size) == noErr;
+    bool valid = readSourceFormat(format);
     endChange();
     return valid;
 }
@@ -95,31 +81,6 @@ static BOOL remoteIO(AudioUnit unit) {
     AudioComponentDescription desc = {0};
     return unit && AudioComponentGetDescription(AudioComponentInstanceGetComponent(unit), &desc) == noErr &&
         desc.componentType == kAudioUnitType_Output && desc.componentSubType == kAudioUnitSubType_RemoteIO;
-}
-
-SGAudioSourcePrefix SGAudioPipelineSourcePrefix(UInt32 maximumFrames, bool continuous) {
-    const SGAudioSourcePrefix empty = {0, UINT32_MAX};
-    if (!pulling || !sourceProcessor) return empty;
-    AudioUnit source = atomic_load(&sourceUnit);
-    for (unsigned i = 0; i < 8; i++)
-        if (sourceCallbacks[i].unit == source) return SGAudioSourceQueuePrefix(sourceCallbacks[i].callback, maximumFrames, continuous);
-    return empty;
-}
-UInt32 SGAudioPipelineSourceAheadFrames(UInt32 maximumFrames) {
-    return SGAudioPipelineSourcePrefix(maximumFrames, false).frames;
-}
-bool SGAudioPipelineSourceCanReadAhead(void) {
-    if (inRender) return false;
-    beginChange();
-    AudioUnit source = atomic_load(&sourceUnit);
-    bool supported = false;
-    for (unsigned i = 0; i < 8; i++)
-        if (sourceCallbacks[i].unit == source && source) {
-            supported = SGAudioSourceQueueSupported(sourceCallbacks[i].callback);
-            if (!supported) SGAudioSourceQueueProbe(sourceCallbacks[i].callback);
-        }
-    endChange();
-    return supported;
 }
 
 OSStatus SGAudioPipelinePull(UInt32 frames, AudioBufferList *data, const AudioTimeStamp *outputTime) {
@@ -354,21 +315,10 @@ static OSStatus setProperty(AudioUnit unit, AudioUnitPropertyID property, AudioU
     if (inRender) return kAudioUnitErr_CannotDoInCurrentContext;
     beginChange();
     OSStatus status = setPropertyWhileStopped(unit, property, scope, element, data, size);
+    // Spotify gave the source unit a new render callback: the source processor was made for the old one.
     if (!status && property == kAudioUnitProperty_SetRenderCallback && scope == kAudioUnitScope_Input &&
-        element == 0 && data && size >= sizeof(AURenderCallbackStruct)) {
-        AURenderCallbackStruct callback = *(const AURenderCallbackStruct *)data;
-        bool supported = SGAudioSourceQueueSupported(callback);
-        bool probeRequired = SGAudioSourceQueueProbeRequired(callback);
-        if (unit == atomic_load(&sourceUnit)) replaceSourceProcessor(NULL, NULL);
-        unsigned slot = 8;
-        for (unsigned i = 0; i < 8; i++) if (sourceCallbacks[i].unit == unit) { slot = i; break; }
-        if ((supported || probeRequired) && slot == 8)
-            for (unsigned i = 0; i < 8; i++) if (!sourceCallbacks[i].unit) { slot = i; break; }
-        if (slot != 8) {
-            sourceCallbacks[slot].callback = callback;
-            sourceCallbacks[slot].unit = supported || probeRequired ? unit : NULL;
-        }
-    }
+        element == 0 && data && size >= sizeof(AURenderCallbackStruct) && unit == atomic_load(&sourceUnit))
+        replaceSourceProcessor(NULL, NULL);
     endChange();
     return status;
 }
@@ -376,7 +326,6 @@ static OSStatus setProperty(AudioUnit unit, AudioUnitPropertyID property, AudioU
 static OSStatus dispose(AudioComponentInstance unit) {
     if (inRender) return kAudioUnitErr_CannotDoInCurrentContext;
     beginChange();
-    for (unsigned i = 0; i < 8; i++) if (sourceCallbacks[i].unit == unit) memset(&sourceCallbacks[i], 0, sizeof sourceCallbacks[i]);
     if (unit == atomic_load(&outputUnit)) {
         replaceSourceProcessor(NULL, NULL);
         AudioUnitRemoveRenderNotify(unit, rendered, unit);
@@ -395,7 +344,6 @@ static OSStatus dispose(AudioComponentInstance unit) {
 static void install(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        SGAudioSourceQueueInitialize();
         if (!SGRebindImport("AudioOutputUnitStart", start, (void **)&originalStart) || !originalStart) {
             originalStart = NULL;
             SGLog(@"audio pipeline: Spotify output import unavailable");
