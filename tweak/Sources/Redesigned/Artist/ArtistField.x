@@ -35,34 +35,11 @@ UIView *SGRArtistPageOf(UIView *view) {
 
 #pragma mark - the page's field
 
-static SGRArtworkField *fieldOn(UIView *view) {
-    for (UIView *v = view; v; v = v.superview) {
-        SGRArtworkField *field = objc_getAssociatedObject(v, &kFieldKey);
-        if (field) return field;
-    }
-    return nil;
-}
+UIColor *SGRArtistFieldColor(UIView *view) { return SGRFieldColorOn(view, &kFieldKey); }
 
-UIColor *SGRArtistFieldColor(UIView *view) {
-    SGRArtworkField *field = fieldOn(view);
-    return field.fieldColor ?: SGRNeutralField();
-}
+void SGRArtistSetArtwork(UIView *view, UIImage *image) { SGRFieldSetArtwork(view, &kFieldKey, image); }
 
-void SGRArtistSetArtwork(UIView *view, UIImage *image) {
-    if (image) [fieldOn(view) setArtwork:image identity:nil animated:YES];
-}
-
-static SGRArtworkField *fieldIn(UIView *page) {
-    SGRArtworkField *field = objc_getAssociatedObject(page, &kFieldKey);
-    if (field) return field;
-    field = [[SGRArtworkField alloc] initWithFrame:page.bounds];
-    field.bleed = kBleed;
-    objc_setAssociatedObject(page, &kFieldKey, field, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    __weak UIView *weakPage = page;
-    [field whenColored:^{ SGRRevealMark(weakPage, SGRRevealColor); }];
-    SGLog(@"redesign artist: field on the page %.0fx%.0f", page.bounds.size.width, page.bounds.size.height);
-    return field;
-}
+static SGRArtworkField *fieldIn(UIView *page) { return SGRFieldIn(page, &kFieldKey, kBleed, @"artist"); }
 
 %hook _TtC32CreativeWorkPlatform_TemplateKit12TemplateView
 - (void)layoutSubviews {
@@ -89,9 +66,9 @@ static SGRArtworkField *fieldIn(UIView *page) {
     %orig;
     UIView *list = (UIView *)self;
     if (!SGRArtistPageOf(list)) return;
-    if (list.backgroundColor && SGIsBaseSurface(list.backgroundColor.CGColor)) list.backgroundColor = UIColor.clearColor;
+    SGRClearBaseSurface(list);
     for (UIView *sub in list.subviews) {
-        if (sub.backgroundColor && SGIsBaseSurface(sub.backgroundColor.CGColor)) sub.backgroundColor = UIColor.clearColor;
+        SGRClearBaseSurface(sub);
     }
 }
 %end
@@ -110,11 +87,7 @@ static void hideStrip(UIView *strip) {
         CGAffineTransform move = CGAffineTransformMakeTranslation(0, -lift);
         if (!CGAffineTransformEqualToTransform(pages.transform, move)) pages.transform = move;
     }
-    static BOOL logged;
-    if (!logged) {
-        logged = YES;
-        SGLog(@"redesign artist: the tab strip gone, the Music list up %.0fpt into its place", lift);
-    }
+    SGLogOnce(@"redesign artist: the tab strip gone, the Music list up %.0fpt into its place", lift);
 }
 
 // The strip's buttons are the one class of it Spotify names, and they lay out whenever the strip does.

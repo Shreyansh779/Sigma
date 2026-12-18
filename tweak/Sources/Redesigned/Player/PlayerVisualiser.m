@@ -123,7 +123,7 @@ static NSDictionary *noActions(void) {
     NSUInteger _palette;
 }
 
-// As PlayerMotion.x: what fades is the effect view's effect, never its alpha or an ancestor's.
+// As SGRShowGlass (Kit/SGRGlass.h): what fades is the effect view's effect, never its alpha or an ancestor's.
 static UIBlurEffect *blurEffect(void) {
     return [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
 }

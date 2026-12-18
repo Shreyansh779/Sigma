@@ -11,12 +11,36 @@
 
 #pragma mark - views
 
+// A weak reference that can be kept as an associated object.
+@interface SGRWeakBox : NSObject
+@property (nonatomic, weak) id value;
+@end
+
 // Alpha 0, no touches, hidden from accessibility, and kept so: the instance becomes a runtime subclass
 // of its own class (the way KVO does it, `class` still answers the original) whose setAlpha: and
 // setUserInteractionEnabled: hold those values. For plain UIKit views (a UIImageView, a UILabel); a
 // Swift class, or an instance already observed with KVO, gets the values once instead, re-applied on
 // the next call, and a log line says so once.
 void SGRSuppress(UIView *view);
+
+// Alpha 0, no touches, hidden from accessibility, set once (Spotify may undo the alpha). nil is ignored.
+void SGRVanish(UIView *view);
+// Invisible for good: `hidden` on the layer, which, unlike -[UIView setHidden:], tells neither KVO nor the stack
+// views (safe on Encore layouts) and costs nothing per frame, plus an empty mask, which holds when Spotify shows
+// the view again with -setHidden:NO. No touches, hidden from accessibility. nil is ignored.
+void SGRConceal(UIView *view);
+// Drawn by nothing but not hidden, for a view the redesign still reads and fires: an empty mask, no touches,
+// hidden from accessibility. nil is ignored.
+void SGRBlank(UIView *view);
+// The first direct subview of `host` whose class name contains `marker`, or nil.
+UIView *SGRChildNamed(UIView *host, NSString *marker);
+// The large title label of a redesigned tab page, made once per `host` under `key` (primary text, a header to
+// VoiceOver, shrinking to fit, no touches) and put back into `host` when it has left it.
+UILabel *SGRLargeTitleIn(UIView *host, const void *key);
+// The image view of Spotify's artwork under `artwork`: the first at least `minWidth` wide with a picture in it,
+// or, before the picture has been fetched, the first empty one it will land in, so it can be watched from the
+// first pass. Never a small placeholder glyph beside it.
+UIImageView *SGRArtworkImageIn(UIView *artwork, CGFloat minWidth);
 
 // Digits of one width in the label, kept through Spotify's own setText:, setAttributedText: and
 // setFont: by a runtime subclass of the instance, like SGRSuppress. Idempotent.
@@ -67,6 +91,17 @@ SGRShadowPlate *SGRShadowPlateIn(UIView *host, const void *key);
 // are their own. A cell nested inside the cell and narrower than that (a card in a carousel) is not walked
 // into: its own row decides for it.
 void SGRClearCellPaint(UIView *cell);
+
+// The view's background made clear when it is the base surface (SGIsBaseSurface); any other colour is left.
+void SGRClearBaseSurface(UIView *view);
+
+// A list cell Spotify sizes to 0 (a dropped section, a card the player leaves out): its `content` keeps the
+// `natural` height it measured at, hidden and cut off by the cell, since squeezed to 0 with the cell Spotify's
+// content breaks its required constraints on every layout pass of the cell and holds the main thread. The
+// height is kept on the cell under `key`; `accessibility` hides the cell from VoiceOver too.
+void SGRCollapseCell(UIView *cell, UIView *content, CGFloat natural, const void *key, BOOL accessibility);
+// Undoes SGRCollapseCell on a cell collapsed with its contentView and `accessibility` YES, and clears `key`.
+void SGRExpandCell(UICollectionViewCell *cell, const void *key);
 
 // Fires one of Spotify's own buttons the way a tap on it would: the first control under `source`, through
 // SGRFire, and through -accessibilityActivate when that control answers its touches some other way. For a

@@ -141,12 +141,8 @@ void SGRPlaylistTakeCuration(UIView *cell) {
     objc_setAssociatedObject(page, &kToolbarKey, toolbar, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     UIView *sort = nil, *mix = nil;
     pillsIn(toolbar, &sort, &mix);
-    static BOOL logged;
-    if (!logged) {
-        logged = YES;
-        SGLog(@"redesign playlist: the curation row is the page's, sort %@, mix %@",
+    SGLogOnce(@"redesign playlist: the curation row is the page's, sort %@, mix %@",
               sort ? pillWord(sort) : @"not found", mix ? pillWord(mix) : @"not found");
-    }
 }
 
 #pragma mark - select all
@@ -495,12 +491,8 @@ static __weak UIView *sg_selectionBar;
             return;
         }
         SGRActivate(pill);
-        static BOOL logged;
-        if (!logged) {
-            logged = YES;
-            SGLog(@"redesign playlist: the sheet fired %@, still on screen: %@", row.accessibilityLabel,
+        SGLogOnce(@"redesign playlist: the sheet fired %@, still on screen: %@", row.accessibilityLabel,
                   pill.window ? @"yes" : @"no");
-        }
     };
     UIViewController *presented = menu.navigationController ?: menu;
     if (presented.presentingViewController) [presented dismissViewControllerAnimated:YES completion:fire];
@@ -593,12 +585,8 @@ static void install(UIViewController *menu) {
     if (inFooter) table.tableFooterView = block;
     else table.tableHeaderView = block;
     [table invalidateIntrinsicContentSize];
-    static BOOL logged;
-    if (!logged) {
-        logged = YES;
-        SGLog(@"redesign playlist: the ⋯ sheet took %.0fpt of sort and mix in its %@", height,
+    SGLogOnce(@"redesign playlist: the ⋯ sheet took %.0fpt of sort and mix in its %@", height,
               inFooter ? @"footer" : @"header");
-    }
 }
 
 %hook _TtC24ContextMenu_InternalImpl25ContextMenuViewController

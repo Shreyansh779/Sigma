@@ -26,34 +26,11 @@ static char kFieldKey;
 
 #pragma mark - the page's field
 
-static SGRArtworkField *fieldOn(UIView *view) {
-    for (UIView *v = view; v; v = v.superview) {
-        SGRArtworkField *field = objc_getAssociatedObject(v, &kFieldKey);
-        if (field) return field;
-    }
-    return nil;
-}
+UIColor *SGRPlaylistFieldColor(UIView *view) { return SGRFieldColorOn(view, &kFieldKey); }
 
-UIColor *SGRPlaylistFieldColor(UIView *view) {
-    SGRArtworkField *field = fieldOn(view);
-    return field.fieldColor ?: SGRNeutralField();
-}
+void SGRPlaylistSetArtwork(UIView *view, UIImage *image) { SGRFieldSetArtwork(view, &kFieldKey, image); }
 
-void SGRPlaylistSetArtwork(UIView *view, UIImage *image) {
-    if (image) [fieldOn(view) setArtwork:image identity:nil animated:YES];
-}
-
-static SGRArtworkField *fieldIn(UIView *page) {
-    SGRArtworkField *field = objc_getAssociatedObject(page, &kFieldKey);
-    if (field) return field;
-    field = [[SGRArtworkField alloc] initWithFrame:page.bounds];
-    field.bleed = kBleed;
-    objc_setAssociatedObject(page, &kFieldKey, field, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    __weak UIView *weakPage = page;
-    [field whenColored:^{ SGRRevealMark(weakPage, SGRRevealColor); }];
-    SGLog(@"redesign playlist: field on the page %.0fx%.0f", page.bounds.size.width, page.bounds.size.height);
-    return field;
-}
+static SGRArtworkField *fieldIn(UIView *page) { return SGRFieldIn(page, &kFieldKey, kBleed, @"playlist"); }
 
 %hook _TtC35ListUXPlatform_FreeTierPlaylistImpl17FTPViewController
 - (void)viewDidLayoutSubviews {
@@ -88,7 +65,7 @@ static SGRArtworkField *fieldIn(UIView *page) {
 - (void)layoutSubviews {
     %orig;
     UIScrollView *list = (UIScrollView *)self;
-    if (list.backgroundColor && SGIsBaseSurface(list.backgroundColor.CGColor)) list.backgroundColor = UIColor.clearColor;
+    SGRClearBaseSurface(list);
 }
 %end
 %end

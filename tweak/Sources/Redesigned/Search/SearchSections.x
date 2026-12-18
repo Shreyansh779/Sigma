@@ -83,27 +83,9 @@ static void shift(UICollectionViewCell *cell) {
     if (!CGAffineTransformEqualToTransform(cell.transform, moved)) cell.transform = moved;
 }
 
-static void collapse(UICollectionViewCell *cell, CGFloat natural) {
-    UIView *content = cell.contentView;
-    objc_setAssociatedObject(cell, &kCollapsedKey, @(natural), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    if (content.autoresizingMask & UIViewAutoresizingFlexibleHeight) content.autoresizingMask &= ~UIViewAutoresizingFlexibleHeight;
-    CGRect frame = CGRectMake(0, 0, cell.bounds.size.width, natural);
-    // Not in an animation, as Player/PlayerCards.x.
-    if (!CGRectEqualToRect(content.frame, frame)) [UIView performWithoutAnimation:^{ content.frame = frame; }];
-    if (!content.hidden) content.hidden = YES;
-    if (!cell.clipsToBounds) cell.clipsToBounds = YES;
-    cell.accessibilityElementsHidden = YES;
-}
+static void collapse(UICollectionViewCell *cell, CGFloat natural) { SGRCollapseCell(cell, cell.contentView, natural, &kCollapsedKey, YES); }
 
-static void expand(UICollectionViewCell *cell) {
-    UIView *content = cell.contentView;
-    objc_setAssociatedObject(cell, &kCollapsedKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    content.autoresizingMask |= UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [UIView performWithoutAnimation:^{ content.frame = cell.bounds; }];
-    content.hidden = NO;
-    cell.clipsToBounds = NO;
-    cell.accessibilityElementsHidden = NO;
-}
+static void expand(UICollectionViewCell *cell) { SGRExpandCell(cell, &kCollapsedKey); }
 
 // The top of the first item with a height, when every item above it has none; 0 when the list starts with one.
 static CGFloat measure(UICollectionView *list) {

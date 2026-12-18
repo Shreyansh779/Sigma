@@ -46,12 +46,6 @@ static char kHeroKey, kHeroHeightKey, kRestPlaneKey, kRowKey, kRowWatchedKey, kM
 
 #pragma mark - finding things
 
-@interface SGRWeakView : NSObject
-@property (nonatomic, weak) UIView *view;
-@end
-@implementation SGRWeakView
-@end
-
 // The page the header is on: FTPViewController's own view, which holds the field, the list and the header
 // and does not scroll. Walked from the header rather than taken off sgr_playlistRoot, so a playlist under
 // another one on the stack pins its own ⋯ and not the one on top.
@@ -71,7 +65,7 @@ UIViewController *SGRPlaylistHeaderOf(UIView *view) {
     return nil;
 }
 
-// Invisible for good, whatever Spotify does to it. It fades its cover square and its colour wash back in
+// SGRConceal (Kit/SGRRestyle.h): invisible for good, whatever Spotify does to it. It fades its cover square and its colour wash back in
 // from the scroll itself (trees/continuous/1.txt, 2026-09-17), which a hidden layer shrugs off; but pressing
 // Play reconfigures the header, and that shows the wash, the find bar and the play disc again with
 // -setHidden:NO, which writes the layer's own hidden and so undid this: the wash came back over the
@@ -82,13 +76,6 @@ UIViewController *SGRPlaylistHeaderOf(UIView *view) {
 // which is what makes it safe on Spotify's Encore layouts. An empty mask is what holds when Spotify shows
 // the view anyway: nothing Spotify does to these views touches a mask, and a layer masked by nothing draws
 // nothing. The album page found the same (Album/AlbumHeader.x) and masks its gradients.
-static void conceal(UIView *view) {
-    if (!view) return;
-    if (!view.layer.hidden) view.layer.hidden = YES;
-    if (!view.layer.mask) view.layer.mask = [CALayer layer];
-    if (view.userInteractionEnabled) view.userInteractionEnabled = NO;
-    view.accessibilityElementsHidden = YES;
-}
 
 static UIView *firstOfClass(UIView *root, Class wanted) {
     __block UIView *found = nil;
@@ -188,20 +175,6 @@ static UIView *firstOfClass(UIView *root, Class wanted) {
 
 @end
 
-// The image view of Spotify's artwork square: the one with the cover in it, or, before the cover has been
-// fetched, the empty one it will land in, so it can be watched from the first pass.
-static UIImageView *coverImageIn(UIView *cover) {
-    __block UIImageView *found = nil, *empty = nil;
-    SGForEachView(cover, ^(UIView *v) {
-        if (found || ![v isKindOfClass:UIImageView.class]) return;
-        UIImageView *image = (UIImageView *)v;
-        if (image.bounds.size.width < kMinCover) return;
-        if (image.image) found = image;
-        else if (!empty) empty = image;
-    });
-    return found ?: empty;
-}
-
 // The hero sits in the plane Spotify's colour wash is drawn on, which slides away as the header collapses, so
 // Core Animation carries it and its frame is only measured at rest: reading the header per frame flickers.
 // Pulled down past the top the plane grows and the hero stretches with it, bottom kept in place.
@@ -238,8 +211,8 @@ static void applyHero(UIView *layout, UIView *cover, UIView *plane, UIView *bloc
         hero.hidden = YES;
         return;
     }
-    [hero followCover:coverImageIn(cover)];
-    conceal(cover);
+    [hero followCover:SGRArtworkImageIn(cover, kMinCover)];
+    SGRConceal(cover);
 }
 
 #pragma mark - the block, the redesign's own
@@ -345,7 +318,7 @@ static void showPlaylist(SGRHeaderInfo *info, UIView *block, UIView *root, id mo
     [info showShuffle:shuffle play:play trailing:save ?: download
      trailingFallback:[UIImage systemImageNamed:save ? @"plus" : @"arrow.down"] playColor:SGRPlaylistFieldColor(info)];
     // Only what the button draws goes: a concealed layer still sends the actions the capsule fires.
-    conceal(play);
+    SGRConceal(play);
 
     // Whoever made the playlist, opened from the line that names them. Spotify's own button carries the
     // facepile and the name and takes the tap to a profile -- or, for a playlist several people are on, to
@@ -404,7 +377,7 @@ static SGRHeaderInfo *applyInfo(UIView *block, UIView *headerRoot, UIViewControl
     }
     else if (block.subviews.lastObject != info) [block bringSubviewToFront:info];
     for (UIView *sub in block.subviews) {
-        if (sub != info) conceal(sub);
+        if (sub != info) SGRConceal(sub);
     }
     // The page's width, centred on the screen: Spotify's block is 16pt narrower than the page (386 of 402).
     CGFloat x = -[block convertPoint:CGPointZero toView:headerRoot].x;
@@ -454,7 +427,7 @@ static void applyToolbar(UIView *headerRoot) {
 // the bar and keeps the back button legible, as on Home, Search and Library. Concealed rather than faded:
 // Spotify writes their alpha on every step of the scroll, and the navigation bar's with -setHidden:.
 static void applyScrims(UIView *headerRoot) {
-    conceal(SGRFindByIdentifier(headerRoot, @"LiquidGlass.gradientContainer", &kScrimKey));
+    SGRConceal(SGRFindByIdentifier(headerRoot, @"LiquidGlass.gradientContainer", &kScrimKey));
     // A concealed view stays concealed, so the bar is looked for until it is found and then never again:
     // the header lays out on every step of its collapse.
     if (objc_getAssociatedObject(headerRoot, &kBarScrimKey)) return;
@@ -463,7 +436,7 @@ static void applyScrims(UIView *headerRoot) {
     UIView *navigation = firstOfClass(headerRoot, bar);
     for (UIView *sub in navigation.subviews) {
         if (![NSStringFromClass(sub.class) containsString:@"GradientView"]) continue;
-        conceal(sub);
+        SGRConceal(sub);
         objc_setAssociatedObject(headerRoot, &kBarScrimKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 }
@@ -489,7 +462,7 @@ static UIView *applyBackground(UIView *layout) {
     SGForEachView(container, ^(UIView *v) {
         if (hero && (v == hero || [v isDescendantOfView:hero])) return;
         if ([NSStringFromClass(v.class) containsString:@"GradientView"]) {
-            conceal(v);
+            SGRConceal(v);
             return;
         }
         CGColorRef color = v.layer.backgroundColor;
@@ -572,18 +545,18 @@ static void applyHeader(UIView *layout) {
 // its collapse and a walk of its tree each time would be the redesign's own cost.
 static UIView *layoutIn(UIView *root) {
     if (!root) return nil;
-    SGRWeakView *box = objc_getAssociatedObject(root, &kLayoutKey);
-    UIView *layout = box.view;
+    SGRWeakBox *box = objc_getAssociatedObject(root, &kLayoutKey);
+    UIView *layout = box.value;
     if (layout && [layout isDescendantOfView:root]) return layout;
     static Class content;
     if (!content) content = NSClassFromString(@"_TtC28EncoreConsumerMobile_BaseKit19HeaderContentLayout");
     layout = firstOfClass(root, content);
     if (!layout) return nil;
     if (!box) {
-        box = [SGRWeakView new];
+        box = [SGRWeakBox new];
         objc_setAssociatedObject(root, &kLayoutKey, box, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    box.view = layout;
+    box.value = layout;
     return layout;
 }
 
@@ -605,7 +578,7 @@ static UIView *layoutIn(UIView *root) {
     %orig;
     UIView *button = (UIView *)self;
     if (button.layer.hidden || ![button.accessibilityIdentifier isEqualToString:@"header-play-button"]) return;
-    if (SGRPlaylistHeaderOf(button)) conceal(button);
+    if (SGRPlaylistHeaderOf(button)) SGRConceal(button);
 }
 %end
 

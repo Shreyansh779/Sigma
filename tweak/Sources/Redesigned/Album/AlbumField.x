@@ -56,34 +56,11 @@ static BOOL isPageCell(UIView *cell) {
 
 #pragma mark - the page's field
 
-static SGRArtworkField *fieldOn(UIView *view) {
-    for (UIView *v = view; v; v = v.superview) {
-        SGRArtworkField *field = objc_getAssociatedObject(v, &kFieldKey);
-        if (field) return field;
-    }
-    return nil;
-}
+UIColor *SGRAlbumFieldColor(UIView *view) { return SGRFieldColorOn(view, &kFieldKey); }
 
-UIColor *SGRAlbumFieldColor(UIView *view) {
-    SGRArtworkField *field = fieldOn(view);
-    return field.fieldColor ?: SGRNeutralField();
-}
+void SGRAlbumSetArtwork(UIView *view, UIImage *image) { SGRFieldSetArtwork(view, &kFieldKey, image); }
 
-void SGRAlbumSetArtwork(UIView *view, UIImage *image) {
-    if (image) [fieldOn(view) setArtwork:image identity:nil animated:YES];
-}
-
-static SGRArtworkField *fieldIn(UIView *page) {
-    SGRArtworkField *field = objc_getAssociatedObject(page, &kFieldKey);
-    if (field) return field;
-    field = [[SGRArtworkField alloc] initWithFrame:page.bounds];
-    field.bleed = kBleed;
-    objc_setAssociatedObject(page, &kFieldKey, field, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    __weak UIView *weakPage = page;
-    [field whenColored:^{ SGRRevealMark(weakPage, SGRRevealColor); }];
-    SGLog(@"redesign album: field on the page %.0fx%.0f", page.bounds.size.width, page.bounds.size.height);
-    return field;
-}
+static SGRArtworkField *fieldIn(UIView *page) { return SGRFieldIn(page, &kFieldKey, kBleed, @"album"); }
 
 %hook _TtC28CreativeWorkPlatform_PageKit24CreativeWorkTemplateView
 - (void)layoutSubviews {
@@ -112,9 +89,9 @@ static SGRArtworkField *fieldIn(UIView *page) {
     %orig;
     UIView *list = (UIView *)self;
     if (!SGRAlbumPageOf(list)) return;
-    if (list.backgroundColor && SGIsBaseSurface(list.backgroundColor.CGColor)) list.backgroundColor = UIColor.clearColor;
+    SGRClearBaseSurface(list);
     for (UIView *sub in list.subviews) {
-        if (sub.backgroundColor && SGIsBaseSurface(sub.backgroundColor.CGColor)) sub.backgroundColor = UIColor.clearColor;
+        SGRClearBaseSurface(sub);
     }
 }
 %end

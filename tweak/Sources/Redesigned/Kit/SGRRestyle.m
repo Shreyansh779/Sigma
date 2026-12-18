@@ -6,10 +6,6 @@
 
 static char kPlateKey, kImageObserverKey, kLayoutObserverKey, kSuppressedKey, kReportingKey;
 
-@interface SGRWeakBox : NSObject
-@property (nonatomic, weak) id value;
-@end
-
 @implementation SGRWeakBox
 @end
 
@@ -151,6 +147,62 @@ void SGRSuppress(UIView *view) {
     view.alpha = 0;
     view.userInteractionEnabled = NO;
     view.accessibilityElementsHidden = YES;
+}
+
+void SGRVanish(UIView *view) {
+    if (!view) return;
+    if (view.alpha != 0) view.alpha = 0;
+    if (view.userInteractionEnabled) view.userInteractionEnabled = NO;
+    view.accessibilityElementsHidden = YES;
+}
+
+void SGRConceal(UIView *view) {
+    if (!view) return;
+    if (!view.layer.hidden) view.layer.hidden = YES;
+    if (!view.layer.mask) view.layer.mask = [CALayer layer];
+    if (view.userInteractionEnabled) view.userInteractionEnabled = NO;
+    view.accessibilityElementsHidden = YES;
+}
+
+void SGRBlank(UIView *view) {
+    if (!view) return;
+    if (!view.layer.mask) view.layer.mask = [CALayer layer];
+    if (view.userInteractionEnabled) view.userInteractionEnabled = NO;
+    view.accessibilityElementsHidden = YES;
+}
+
+UIView *SGRChildNamed(UIView *host, NSString *marker) {
+    for (UIView *sub in host.subviews) {
+        if ([NSStringFromClass(sub.class) containsString:marker]) return sub;
+    }
+    return nil;
+}
+
+UILabel *SGRLargeTitleIn(UIView *host, const void *key) {
+    UILabel *title = objc_getAssociatedObject(host, key);
+    if (!title) {
+        title = [UILabel new];
+        title.textColor = SGRPrimary();
+        title.accessibilityTraits = UIAccessibilityTraitHeader;
+        title.adjustsFontSizeToFitWidth = YES;
+        title.minimumScaleFactor = 0.6;
+        title.userInteractionEnabled = NO;
+        objc_setAssociatedObject(host, key, title, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (title.superview != host) [host addSubview:title];
+    return title;
+}
+
+UIImageView *SGRArtworkImageIn(UIView *artwork, CGFloat minWidth) {
+    __block UIImageView *found = nil, *empty = nil;
+    SGForEachView(artwork, ^(UIView *v) {
+        if (found || ![v isKindOfClass:UIImageView.class]) return;
+        UIImageView *image = (UIImageView *)v;
+        if (image.bounds.size.width < minWidth) return;
+        if (image.image) found = image;
+        else if (!empty) empty = image;
+    });
+    return found ?: empty;
 }
 
 static BOOL hasMonospacedDigits(UIFont *font) {
@@ -392,6 +444,34 @@ void SGRClearCellPaint(UIView *cell) {
 // The way a tap on Spotify's own button would fire it: the first control under it, through the actions
 // it registered, and through accessibility for an Encore control that reads its touches from a gesture
 // recognizer instead -- which is every one of Spotify's own Swift controls.
+void SGRClearBaseSurface(UIView *view) {
+    UIColor *color = view.backgroundColor;
+    if (color && SGIsBaseSurface(color.CGColor)) view.backgroundColor = UIColor.clearColor;
+}
+
+void SGRCollapseCell(UIView *cell, UIView *content, CGFloat natural, const void *key, BOOL accessibility) {
+    objc_setAssociatedObject(cell, key, @(natural), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (content.autoresizingMask & UIViewAutoresizingFlexibleHeight) content.autoresizingMask &= ~UIViewAutoresizingFlexibleHeight;
+    CGRect frame = CGRectMake(0, 0, cell.bounds.size.width, natural);
+    // Never in an animation: Spotify's animated layout changes lay these cells out inside one, and a frame set there makes
+    // UIKit lay the card's whole content out first, hidden as it is. That held the main thread for the 10 s the watchdog
+    // allows (two crash reports, 2026-10-12, both in an animated layout change of the player's list).
+    if (!CGRectEqualToRect(content.frame, frame)) [UIView performWithoutAnimation:^{ content.frame = frame; }];
+    if (!content.hidden) content.hidden = YES;
+    if (!cell.clipsToBounds) cell.clipsToBounds = YES;
+    if (accessibility) cell.accessibilityElementsHidden = YES;
+}
+
+void SGRExpandCell(UICollectionViewCell *cell, const void *key) {
+    UIView *content = cell.contentView;
+    objc_setAssociatedObject(cell, key, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    content.autoresizingMask |= UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [UIView performWithoutAnimation:^{ content.frame = cell.bounds; }];
+    content.hidden = NO;
+    cell.clipsToBounds = NO;
+    cell.accessibilityElementsHidden = NO;
+}
+
 void SGRActivate(UIView *source) {
     if (!source) return;
     __block UIControl *control = nil;

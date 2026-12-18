@@ -220,27 +220,9 @@ void SGRHomeMeasureAgain(UIView *view) {
 // by the cell. Spotify's content squeezed to 0 with the cell (trees/continuous/1.txt:375-381, every stack,
 // heading and card at {402, 0}) breaks its required constraints on every layout pass of the cell, which
 // held the main thread for up to 1.5 s at a time where dropped sections scrolled in (home perf, 2026-09-17).
-static void collapse(UICollectionViewCell *cell, CGFloat natural) {
-    UIView *content = cell.contentView;
-    objc_setAssociatedObject(cell, &kCollapsedKey, @(natural), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    if (content.autoresizingMask & UIViewAutoresizingFlexibleHeight) content.autoresizingMask &= ~UIViewAutoresizingFlexibleHeight;
-    CGRect frame = CGRectMake(0, 0, cell.bounds.size.width, natural);
-    // Not in an animation, as Player/PlayerCards.x.
-    if (!CGRectEqualToRect(content.frame, frame)) [UIView performWithoutAnimation:^{ content.frame = frame; }];
-    if (!content.hidden) content.hidden = YES;
-    if (!cell.clipsToBounds) cell.clipsToBounds = YES;
-    cell.accessibilityElementsHidden = YES;
-}
+static void collapse(UICollectionViewCell *cell, CGFloat natural) { SGRCollapseCell(cell, cell.contentView, natural, &kCollapsedKey, YES); }
 
-static void expand(UICollectionViewCell *cell) {
-    UIView *content = cell.contentView;
-    objc_setAssociatedObject(cell, &kCollapsedKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    content.autoresizingMask |= UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [UIView performWithoutAnimation:^{ content.frame = cell.bounds; }];
-    content.hidden = NO;
-    cell.clipsToBounds = NO;
-    cell.accessibilityElementsHidden = NO;
-}
+static void expand(UICollectionViewCell *cell) { SGRExpandCell(cell, &kCollapsedKey); }
 
 // Debug log only: what a section's cell knows about its shelf before the heading is laid out, and what each measuring
 // costs, to find an identity that is there before Spotify measures (the plan for skipping hidden shelves' measure).

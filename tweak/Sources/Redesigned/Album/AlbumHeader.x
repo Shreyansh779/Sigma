@@ -46,29 +46,16 @@ static char kExploreKey, kRowWatchedKey, kMoreKey, kPinnedMoreKey;
 
 #pragma mark - moving Spotify's views
 
-// Invisible for good. Spotify fades the header and the two floating controls by alpha as the page scrolls,
+// SGRConceal (Kit/SGRRestyle.h): invisible for good. Spotify fades the header and the two floating controls by alpha as the page scrolls,
 // so a redesign that answers with alpha is in a fight it loses a frame of on every scroll. `hidden` on the
 // layer cannot be undone by a write to alpha, costs nothing per frame, and, unlike -[UIView setHidden:],
 // tells neither KVO nor the stack views of it, which is what makes it safe on Spotify's Encore layouts; an
 // empty mask holds when Spotify shows the view again with -setHidden:NO, which the playlist page does when
 // Play is pressed (Playlist/PlaylistHeader.x).
-static void conceal(UIView *view) {
-    if (!view) return;
-    if (!view.layer.hidden) view.layer.hidden = YES;
-    if (!view.layer.mask) view.layer.mask = [CALayer layer];
-    if (view.userInteractionEnabled) view.userInteractionEnabled = NO;
-    view.accessibilityElementsHidden = YES;
-}
 
-// Drawn by nothing but not hidden: for Spotify's own column of the header, which the redesign still reads. A
+// SGRBlank: drawn by nothing but not hidden, for Spotify's own column of the header, which the redesign still reads. A
 // hidden collection view makes no cells, and the kind and the date are cells ("no metadata" in the harness
 // with the column hidden, 2026-09-18), so the column keeps laying itself out and only its drawing goes.
-static void blank(UIView *view) {
-    if (!view) return;
-    if (!view.layer.mask) view.layer.mask = [CALayer layer];
-    if (view.userInteractionEnabled) view.userInteractionEnabled = NO;
-    view.accessibilityElementsHidden = YES;
-}
 
 // The outermost view that still wraps the control exactly: the element view Spotify's layout places, so
 // concealing it leaves the control itself alone to be read and fired.
@@ -364,20 +351,6 @@ static char kReadyContext;
 
 @end
 
-// The image view of Spotify's artwork square: the one with the cover in it, or, before the cover has been
-// fetched, the empty one it will land in, so it can be watched from the first pass.
-static UIImageView *coverImageIn(UIView *cover) {
-    __block UIImageView *found = nil, *empty = nil;
-    SGForEachView(cover, ^(UIView *v) {
-        if (found || ![v isKindOfClass:UIImageView.class]) return;
-        UIImageView *image = (UIImageView *)v;
-        if (image.bounds.size.width < kMinCover) return;
-        if (image.image) found = image;
-        else if (!empty) empty = image;
-    });
-    return found ?: empty;
-}
-
 // The picture runs from the top of the header down past where its text begins, so the title and the artist
 // sit on the bottom of its dissolve; below that the page's field is already drawing the very colour the
 // picture dissolves into, so there is no seam to see.
@@ -413,8 +386,8 @@ static void applyHero(UIView *header, UIView *cover, CGFloat bottom) {
                                                || CGRectGetMaxY(square) > CGRectGetMaxY(hero.square) + 0.5)) hero.square = square;
         [hero takeShadowFrom:cover];
     }
-    [hero followCover:coverImageIn(cover)];
-    conceal(cover);
+    [hero followCover:SGRArtworkImageIn(cover, kMinCover)];
+    SGRConceal(cover);
 }
 
 #pragma mark - what the header shows
@@ -464,7 +437,7 @@ static SGRHeaderInfo *applyInfo(UIView *header, UIView *page) {
     else if (header.subviews.lastObject != info) [header bringSubviewToFront:info];
     SGRAlbumHero *hero = objc_getAssociatedObject(header, &kHeroKey);
     for (UIView *sub in header.subviews) {
-        if (sub != info && sub != hero) blank(sub);
+        if (sub != info && sub != hero) SGRBlank(sub);
     }
     setFrame(info, header.bounds);
 
@@ -506,8 +479,8 @@ static SGRHeaderInfo *applyInfo(UIView *header, UIView *page) {
     [info showShuffle:shuffle play:play trailing:add ?: download
      trailingFallback:[UIImage systemImageNamed:add ? @"plus" : @"arrow.down"] playColor:SGRAlbumFieldColor(header)];
     // Only what the two floating buttons draw goes: a concealed layer still sends the actions the row fires.
-    if (play) conceal(wrapperFor(play, page));
-    if (shuffle) conceal(wrapperFor(shuffle, page));
+    if (play) SGRConceal(wrapperFor(play, page));
+    if (shuffle) SGRConceal(wrapperFor(shuffle, page));
     // The kind and the date are waited for too: arriving late they pushed the title up by a line.
     if (name && play && length) SGRRevealMark(page, SGRRevealHeader);
 
@@ -535,7 +508,7 @@ static SGRHeaderInfo *applyInfo(UIView *header, UIView *page) {
 #pragma mark - the header's pass
 
 // Drawn by nothing, whatever Spotify does to it: an empty mask. Spotify switches the navigation bar's
-// gradient on and off with -setHidden:, which writes the layer's own hidden and so undoes conceal(); and
+// gradient on and off with -setHidden:, which writes the layer's own hidden and so undoes SGRConceal(); and
 // it fades both gradients by alpha. Neither touches a mask.
 static void maskOut(UIView *view) {
     if (!view || view.layer.mask) return;
@@ -604,7 +577,7 @@ static void applyPage(UIView *page) {
     if (button.layer.hidden || ![button.accessibilityIdentifier isEqualToString:@"header-play-button"]) return;
     UIView *page = SGRAlbumPageOf(button);
     if (!page) return;
-    conceal(wrapperFor(button, page));
+    SGRConceal(wrapperFor(button, page));
     applyPage(page);
 }
 %end

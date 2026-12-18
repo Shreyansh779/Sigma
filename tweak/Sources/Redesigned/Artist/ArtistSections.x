@@ -90,27 +90,9 @@ static UICollectionView *listOf(UIView *cell) {
     return nil;
 }
 
-static void settle(UICollectionViewCell *cell, CGFloat natural) {
-    UIView *content = cell.contentView;
-    objc_setAssociatedObject(cell, &kSettledKey, @(natural), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    if (content.autoresizingMask & UIViewAutoresizingFlexibleHeight) content.autoresizingMask &= ~UIViewAutoresizingFlexibleHeight;
-    CGRect frame = CGRectMake(0, 0, cell.bounds.size.width, natural);
-    // Not in an animation, as Player/PlayerCards.x.
-    if (!CGRectEqualToRect(content.frame, frame)) [UIView performWithoutAnimation:^{ content.frame = frame; }];
-    if (!content.hidden) content.hidden = YES;
-    if (!cell.clipsToBounds) cell.clipsToBounds = YES;
-    cell.accessibilityElementsHidden = YES;
-}
+static void settle(UICollectionViewCell *cell, CGFloat natural) { SGRCollapseCell(cell, cell.contentView, natural, &kSettledKey, YES); }
 
-static void unsettle(UICollectionViewCell *cell) {
-    UIView *content = cell.contentView;
-    objc_setAssociatedObject(cell, &kSettledKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    content.autoresizingMask |= UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [UIView performWithoutAnimation:^{ content.frame = cell.bounds; }];
-    content.hidden = NO;
-    cell.clipsToBounds = NO;
-    cell.accessibilityElementsHidden = NO;
-}
+static void unsettle(UICollectionViewCell *cell) { SGRExpandCell(cell, &kSettledKey); }
 
 // The cell `back` items before `path` in the list, across the end of a section if it has to.
 static NSIndexPath *before(UICollectionView *list, NSIndexPath *path, NSInteger back) {

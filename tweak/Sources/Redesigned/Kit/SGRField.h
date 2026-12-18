@@ -55,3 +55,14 @@ extern NSNotificationName const SGRFieldColorDidChangeNotification;
 // that waits to be shown until it has its colour (SGRReveal.h).
 - (void)whenColored:(void (^)(void))colored;
 @end
+
+// A page's field, kept on the page under the page's own associated-object key (one per page kind).
+// The field on `view` or its nearest ancestor, or nil.
+SGRArtworkField *SGRFieldOn(UIView *view, const void *key);
+// That field's colour, or SGRNeutralField without one.
+UIColor *SGRFieldColorOn(UIView *view, const void *key);
+// Hands `image` (nil is ignored) to that field.
+void SGRFieldSetArtwork(UIView *view, const void *key, UIImage *image);
+// The page's field, made the first time with `bleed`, marking the page's colour revealed (SGRReveal.h)
+// once it is coloured; `label` names the page in the log.
+SGRArtworkField *SGRFieldIn(UIView *page, const void *key, UIEdgeInsets bleed, NSString *label);

@@ -41,27 +41,14 @@ static char kCollapsedKey;
 // thread for a second or more while the first cards of a launch loaded, so the player's opening stuck (the log:
 // every open past 1.4 s had its cards collapse in the middle of it, none of the others did). Home's sections had the
 // same (HomeSections.x).
-static void collapse(UIView *cell, UIView *content, CGFloat natural) {
-    objc_setAssociatedObject(cell, &kCollapsedKey, @(natural), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    if (content.autoresizingMask & UIViewAutoresizingFlexibleHeight) content.autoresizingMask &= ~UIViewAutoresizingFlexibleHeight;
-    CGRect frame = CGRectMake(0, 0, cell.bounds.size.width, natural);
-    // Never in an animation: Spotify's animated layout changes lay these cells out inside one, and a frame set there makes
-    // UIKit lay the card's whole content out first, hidden as it is. That held the main thread for the 10 s the watchdog
-    // allows (two crash reports, 2026-10-12, both in an animated layout change of the list).
-    if (!CGRectEqualToRect(content.frame, frame)) [UIView performWithoutAnimation:^{ content.frame = frame; }];
-    if (!content.hidden) content.hidden = YES;
-    if (!cell.clipsToBounds) cell.clipsToBounds = YES;
-}
+// Never in an animation (Kit/SGRRestyle.m's SGRCollapseCell says why). No accessibility change here.
+static void collapse(UIView *cell, UIView *content, CGFloat natural) { SGRCollapseCell(cell, content, natural, &kCollapsedKey, NO); }
 
 // With a music video on, Spotify lays the list out again whenever its cards change height, and a card folded to 0 changes
 // it on every one of those passes, so the main thread never got out (device 9.2.6: switching back to a video and full
 // screen froze; with no folding, test build 10, neither did). Then the cards keep their height with nothing drawn.
 static void unfold(UIView *cell, UIView *content) {
-    static BOOL logged;
-    if (!logged) {
-        logged = YES;
-        SGLog(@"redesign player: cards unfolded under a video (chip %@, video %d)", SGPlayerVideoSwitch().accessibilityLabel, SGRPlayerVideoShowing());
-    }
+    SGLogOnce(@"redesign player: cards unfolded under a video (chip %@, video %d)", SGPlayerVideoSwitch().accessibilityLabel, SGRPlayerVideoShowing());
     if (objc_getAssociatedObject(cell, &kCollapsedKey)) {
         objc_setAssociatedObject(cell, &kCollapsedKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         content.autoresizingMask |= UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;

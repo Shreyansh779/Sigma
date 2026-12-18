@@ -62,15 +62,9 @@ static char kTitleKey, kMetaKey, kShuffleKey, kPlayKey, kFollowKey, kArtworkKey,
 
 #pragma mark - Spotify's views
 
-// Drawn by nothing and out of the way of touches, whatever Spotify does to it: an empty mask. Not hidden --
+// SGRBlank (Kit/SGRRestyle.h): drawn by nothing and out of the way of touches, whatever Spotify does to it. Not hidden --
 // the header's OverflowStackView traps when a view in it hides, and a hidden view is one the redesign still
 // has to read and fire.
-static void blank(UIView *view) {
-    if (!view) return;
-    if (!view.layer.mask) view.layer.mask = [CALayer layer];
-    if (view.userInteractionEnabled) view.userInteractionEnabled = NO;
-    view.accessibilityElementsHidden = YES;
-}
 
 static void setFrame(UIView *view, CGRect frame) {
     if (view && !CGRectIsEmpty(frame) && !CGRectEqualToRect(view.frame, frame)) view.frame = frame;
@@ -203,21 +197,6 @@ static UIView *containerOf(UIView *header) {
 
 @end
 
-// The image view of Spotify's artwork: the one with the photo in it, or, before the photo has been fetched,
-// the empty one it will land in, so it can be watched from the first pass. Either way one the size of the
-// picture, never a small placeholder glyph beside it.
-static UIImageView *photoIn(UIView *artwork) {
-    __block UIImageView *found = nil, *empty = nil;
-    SGForEachView(artwork, ^(UIView *v) {
-        if (found || ![v isKindOfClass:UIImageView.class]) return;
-        UIImageView *image = (UIImageView *)v;
-        if (image.bounds.size.width < kMinCover) return;
-        if (image.image) found = image;
-        else if (!empty) empty = image;
-    });
-    return found ?: empty;
-}
-
 // The picture from the top of the container down to `bottom`, which comes from the container at rest and only
 // ever grows, so it does not change size while the page loads or scrolls.
 static void applyHero(UIView *container, UIView *artwork, CGFloat bottom) {
@@ -238,7 +217,7 @@ static void applyHero(UIView *container, UIView *artwork, CGFloat bottom) {
     if (height < kMinHero) return;
     setFrame(hero, CGRectMake(0, 0, container.bounds.size.width, height));
     hero.fieldColor = SGRArtistFieldColor(container);
-    [hero followArtwork:photoIn(artwork)];
+    [hero followArtwork:SGRArtworkImageIn(artwork, kMinCover)];
 }
 
 #pragma mark - the header's pass
@@ -272,7 +251,7 @@ static void applyHeader(UIView *header) {
 
     UIView *bar = keepBar(header);
     for (UIView *sub in header.subviews) {
-        if (sub != bar) blank(sub);
+        if (sub != bar) SGRBlank(sub);
     }
 
     SGRHeaderInfo *info = objc_getAssociatedObject(container, &kInfoKey);

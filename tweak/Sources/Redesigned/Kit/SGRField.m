@@ -4,6 +4,7 @@
 #import "SGRFluid.h"
 #import "SGRBridges.h"
 #import "SGRPalette.h"
+#import "SGRReveal.h"
 #import "SGRTokens.h"
 
 NSNotificationName const SGRFieldColorDidChangeNotification = @"spotifyglass.redesign.fieldColorDidChange";
@@ -293,3 +294,32 @@ static NSDictionary *noActions(void) {
 }
 
 @end
+
+SGRArtworkField *SGRFieldOn(UIView *view, const void *key) {
+    for (UIView *v = view; v; v = v.superview) {
+        SGRArtworkField *field = objc_getAssociatedObject(v, key);
+        if (field) return field;
+    }
+    return nil;
+}
+
+UIColor *SGRFieldColorOn(UIView *view, const void *key) {
+    SGRArtworkField *field = SGRFieldOn(view, key);
+    return field.fieldColor ?: SGRNeutralField();
+}
+
+void SGRFieldSetArtwork(UIView *view, const void *key, UIImage *image) {
+    if (image) [SGRFieldOn(view, key) setArtwork:image identity:nil animated:YES];
+}
+
+SGRArtworkField *SGRFieldIn(UIView *page, const void *key, UIEdgeInsets bleed, NSString *label) {
+    SGRArtworkField *field = objc_getAssociatedObject(page, key);
+    if (field) return field;
+    field = [[SGRArtworkField alloc] initWithFrame:page.bounds];
+    field.bleed = bleed;
+    objc_setAssociatedObject(page, key, field, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak UIView *weakPage = page;
+    [field whenColored:^{ SGRRevealMark(weakPage, SGRRevealColor); }];
+    SGLog(@"redesign %@: field on the page %.0fx%.0f", label, page.bounds.size.width, page.bounds.size.height);
+    return field;
+}

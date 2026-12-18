@@ -38,11 +38,6 @@ static const CGFloat kBadgeGap = 4;
 
 static char kRowKey, kSubtitleKey, kLineKey, kTitleKey, kBadgeKey, kArtistKey, kChangeKey;
 
-static void clearSurface(UIView *view) {
-    UIColor *color = view.backgroundColor;
-    if (color && SGIsBaseSurface(color.CGColor)) view.backgroundColor = UIColor.clearColor;
-}
-
 static void applyHairline(UIView *row) {
     CALayer *line = objc_getAssociatedObject(row, &kLineKey);
     if (!line) {
@@ -198,17 +193,13 @@ static void applyCredit(UIView *cell, UIView *row, UIView *page) {
     }
     objc_setAssociatedObject(cell, &kChangeKey, change, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
-    static BOOL logged;
-    if (!logged) {
-        logged = YES;
-        SGLog(@"redesign album: a track's artist line hidden as the album's, badge %@", badge ? @"moved up" : @"none");
-    }
+    SGLogOnce(@"redesign album: a track's artist line hidden as the album's, badge %@", badge ? @"moved up" : @"none");
 }
 
 #pragma mark - the rows
 
 static void applyRow(UIView *cell, UIView *page) {
-    clearSurface(cell);
+    SGRClearBaseSurface(cell);
     UIView *row = SGRFindByIdentifier(cell, @"Components.UI.RetrievalRow*", &kRowKey);
     if (!row) return;
     // The first track with its title in is the list the page waits for (Kit/SGRReveal.h); a row still loading
@@ -216,7 +207,7 @@ static void applyRow(UIView *cell, UIView *page) {
     if (SGRRevealWaitsFor(page, SGRRevealList) && SGRRevealShowsText(row)) SGRRevealMark(page, SGRRevealList);
     // The row, and every box the element framework wraps it in on the way back up to the cell.
     for (UIView *v = row; v; v = v.superview) {
-        clearSurface(v);
+        SGRClearBaseSurface(v);
         if (v == cell) break;
     }
 

@@ -34,11 +34,6 @@ static UIView *identified(UIView *root, NSString *identifier, const void *cacheK
     return SGRFindByIdentifier(root, identifier, cacheKey);
 }
 
-static void clearSurface(UIView *view) {
-    UIColor *color = view.backgroundColor;
-    if (color && SGIsBaseSurface(color.CGColor)) view.backgroundColor = UIColor.clearColor;
-}
-
 static void applyHairline(UIView *row, CGFloat leading) {
     CALayer *line = objc_getAssociatedObject(row, &kLineKey);
     if (!line) {
@@ -59,10 +54,10 @@ static void applyHairline(UIView *row, CGFloat leading) {
 }
 
 static void applyRow(UIView *cell) {
-    clearSurface(cell);
+    SGRClearBaseSurface(cell);
     UIView *row = identified(cell, @"Encore.ListRow", &kRowKey);
     if (!row) return;
-    clearSurface(row);
+    SGRClearBaseSurface(row);
 
     // The first track with its title in is the list the page waits for (Kit/SGRReveal.h). A row still loading
     // is Components.UI.RetrievalRowLoadingElementUI rather than Encore.ListRow, grey bars with no text in them
