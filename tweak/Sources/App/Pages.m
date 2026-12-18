@@ -17,7 +17,6 @@
 #import "Redesigned/Kit/SGRAccent.h"
 #import "Redesigned/Player/Player.h"
 #import "Shared/Fonts/Fonts.h"
-#import "Shared/Gestures/Gestures.h"
 #import "Shared/ArtistBlock/ArtistBlock.h"
 #import "Shared/LyricsTranslation/LyricsTranslation.h"
 #import "Shared/Sing/Sing.h"
@@ -72,8 +71,9 @@ UIViewController *SGNavbarPage(void) {
     return SGRedesignedUIStored() ? SGRNavbarSettingsPage() : SGNavbarSettingsPage();
 }
 
+// Lyrics has its own row on Mod Settings' main page, beside Sing.
 // Pronunciation, romanized lines, translation, word sweeping and line meanings exist only in the redesign's lyrics view.
-static UIViewController *lyricsPage(void) {
+UIViewController *SGLyricsSettingsPage(void) {
     BOOL redesigned = SGRedesignedUIStored();
     NSMutableArray<SGModRow *> *more = [NSMutableArray arrayWithObject:SGLockScreenLyricsRow()];
     if (!redesigned) [more insertObject:SGGlassLyricsRow() atIndex:0];
@@ -101,11 +101,6 @@ static UIViewController *lyricsPage(void) {
     return [[SGModPage alloc] initWithTitle:@"Lyrics" intro:SGRestartNote sections:sections footer:nil];
 }
 
-// Lyrics has its own row on Mod Settings' main page, beside Sing.
-UIViewController *SGLyricsSettingsPage(void) {
-    return lyricsPage();
-}
-
 UIViewController *SGPlayerSettingsPage(void) {
     BOOL native = !SGRedesignedUIStored();
 
@@ -116,7 +111,6 @@ UIViewController *SGPlayerSettingsPage(void) {
 
     // AirPods gestures, the lock screen widget and Vibrations have rows of their own on Mod Settings' main page.
     NSMutableArray<SGModSection *> *sections = [NSMutableArray arrayWithObject:SGSection(nil, @[
-        SGWithTile(SGPageRow(@"Gestures", ^UIViewController *{ return SGGesturesSettingsPage(); }), @"hand.tap", UIColor.systemBlueColor),
         SGWithTile(blocked, @"person.crop.circle.badge.xmark", UIColor.systemRedColor),
     ])];
     if (native) {

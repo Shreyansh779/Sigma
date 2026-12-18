@@ -2,7 +2,7 @@
 // what a finger does to playback (Controls), and playing along with the music (Music Haptics).
 //
 //     SGFeedback.m         which tap each kind of control gets, played while Controls is on
-//     ControlHaptics.x     the player's and the now playing bar's controls, the scrubber, the cover swipes, the gestures
+//     ControlHaptics.x     the player's and the now playing bar's controls, the scrubber, the cover swipes
 //     MusicHaptics.x       Spotify's audio output listened to, and Core Haptics played along with it
 //     SGMusicAnalyzer.m    the listening: taps and a rumble out of the samples
 //     SystemMusicHaptics.x iOS's own Music Haptics given the song's Apple Music id or ISRC (In the Background)
@@ -55,7 +55,7 @@ typedef NS_ENUM(NSInteger, SGMusicFollows) {
 typedef NS_ENUM(NSInteger, SGFeedback) {
     SGFeedbackPlay,      // playback starts
     SGFeedbackPause,     // playback stops
-    SGFeedbackSkip,      // previous, next, a jump in the song (a double tap, a lyric line)
+    SGFeedbackSkip,      // previous, next, a jump in the song (a lyric line)
     SGFeedbackToggle,    // shuffle, repeat
     SGFeedbackAdd,       // the add button: liked songs, a playlist
     SGFeedbackGrab,      // a finger takes the scrubber

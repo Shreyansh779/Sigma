@@ -76,7 +76,7 @@ Rules:
   yet. `Redesigned/Player/PlayerMorph.x` is Sigma's look on 9.1.78's `SPTBarOverlayPresentationTransition` and,
   taken from Vitrine, follows 9.1.90's `CompactOverlayTransition` too (untested here). 9.2.6 was checked
   statically: every hooked class, method and ivar against the 9.2.6 binary's Objective-C metadata. It made the
-  playback controller Swift-only (Gestures and ArtistSkip tell `SPTEsperantoPlayer` instead) and renamed the
+  playback controller Swift-only (ArtistSkip tells `SPTEsperantoPlayer` instead) and renamed the
   playlist list `FTPPlaylistCollectionView` (PlaylistField picks the class at launch). Not yet run on a phone.
 - Known traps: anything pushed onto Spotify's nav stack must conform to `SPTPageController`
   (`Settings/SGPage.m`). Setting `hidden` on views inside Spotify's `OverflowStackView` or its Encore
