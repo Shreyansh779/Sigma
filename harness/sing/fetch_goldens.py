@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetch the pinned golden input and vocals (export_coreml.py, test_worker.py, benchmark.swift), verifying each."""
+"""Fetch the pinned golden input and vocals (export_coreml.py), verifying each."""
 from pathlib import Path
 import argparse
 import hashlib

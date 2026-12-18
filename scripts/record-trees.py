@@ -108,6 +108,14 @@ def parse_log(lines):
     return singles, complete
 
 
+def open_tunnel():
+    """The tree server's port opened over USB with iproxy; returns the tunnel and the tree's URL."""
+    if subprocess.run(["idevice_id", "-l"], capture_output=True, text=True).stdout.strip() == "":
+        sys.exit("no iPhone on USB: plug it in, unlock it, tap Trust if asked, then run again")
+    tunnel = subprocess.Popen(["iproxy", f"{PORT}:{PORT}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return tunnel, f"http://127.0.0.1:{PORT}/tree"
+
+
 def fetch(url):
     with urllib.request.urlopen(url, timeout=20) as response:
         return response.read().decode("utf-8", "replace")
@@ -226,10 +234,7 @@ def main():
     elif args:
         sys.exit(__doc__)
     else:
-        if subprocess.run(["idevice_id", "-l"], capture_output=True, text=True).stdout.strip() == "":
-            sys.exit("no iPhone on USB: plug it in, unlock it, tap Trust if asked, then run again")
-        tunnel = subprocess.Popen(["iproxy", f"{PORT}:{PORT}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        url = f"http://127.0.0.1:{PORT}/tree"
+        tunnel, url = open_tunnel()
     if continuous:
         try:
             record_continuous(url)

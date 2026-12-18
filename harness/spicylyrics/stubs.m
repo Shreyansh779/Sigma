@@ -69,3 +69,6 @@ void SGLyricsPageLines(NSArray<SGKaraokeLine *> *lines, NSArray<NSNumber *> **st
     *starts = at;
     *texts = said;
 }
+
+// Core/SGKeychain.m logs a failed add through Core/SGLog.h, whose file half the harness leaves out.
+void SGLogToFile(NSString *line) {}

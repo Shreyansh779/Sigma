@@ -6,7 +6,6 @@
 #import <UIKit/UIKit.h>
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/LyricsSources/LyricsSources.h"
-#import "Shared/LockScreenArtwork/LockScreenArtwork.h"
 #import "Shared/LockScreenArtwork/SGCanvas.h"
 #import "Headers/SPTPlayer.h"
 #import "Shared/Player/PlayerState.h"
@@ -96,27 +95,6 @@ void SGRHarnessSetTrack(NSString *uri, NSString *imageURI, BOOL paused) {
 // SGRHarnessClipDelays gives its name, as a download would; without one it is already on disk.
 NSMutableDictionary<NSString *, NSURL *> *SGRHarnessAppleClips;
 NSMutableDictionary<NSString *, NSNumber *> *SGRHarnessClipDelays;
-
-void SGArtworkAsk(NSString *source, SPTPlayerTrack *track, SGCanvas *fromMetadata, BOOL tall, void (^done)(SGCanvas *canvas, NSString *note)) {
-    if ([source isEqualToString:SGArtworkSourceSpotify]) {
-        done(fromMetadata, fromMetadata ? @"track metadata" : @"no canvas in the metadata, and canvaz has none");
-        return;
-    }
-    NSString *album = track.metadata[@"album_title"];
-    NSURL *file = album ? SGRHarnessAppleClips[album] : nil;
-    if (!file) {
-        done(nil, @"no animated cover");
-        return;
-    }
-    SGCanvas *canvas = [SGCanvas new];
-    canvas.identifier = [@"am-" stringByAppendingString:file.lastPathComponent.stringByDeletingPathExtension];
-    canvas.address = file.absoluteString;
-    canvas.video = YES;
-    // Apple Music is asked over the network: its answer comes a moment later.
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        done(canvas, tall ? @"the 3:4 cover" : @"the square cover");
-    });
-}
 
 NSURLSessionTask *SGArtworkFetchAside(NSString *identifier, NSString *address, void (^done)(NSURL *file, NSString *note)) {
     NSURL *file = [NSURL URLWithString:address];

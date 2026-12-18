@@ -30,7 +30,7 @@ The layout is the one 9.1.78 makes in a compact width, with the addresses it was
   anchor `MainUIContainer` gives the chrome (0x100ae0178).
 - The message bar is its message plus the safe area it pads the message by, 22 pt here.
 
-`inline` turns on the mini player in the tab bar (`SGRKeyInlinePlayer`): `MiniPlayer.m` is compiled
+`inline` turns on the mini player in the tab bar (`SGRKeyInlinePlayer`): `SGRMiniPlayer`, in `NowPlayingBar.x`, is compiled
 too, `stubs.m` stands in a player of three tracks for the state bridge and `SGKaraokePlayer` (a swipe
 on the mini player skips through them), and a tap on the mock now playing bar logs `[harness] Spotify's
 bar was tapped`. Scroll the list down and the bar minimizes, the mini player moving in between the first

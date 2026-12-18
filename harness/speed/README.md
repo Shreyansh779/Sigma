@@ -1,7 +1,7 @@
 # Speed harness
 
 Spotify's audio chain (AudioUnitDriver2: a converter fed by a render callback, a mixer and RemoteIO, wired
-with MakeConnection, slices of 4096) rebuilt with real units in the simulator, with `PlayerSpeedPitch.x`
+with MakeConnection, slices of 4096) rebuilt with real units in the simulator, with `Shared/Player/SpeedPitchPipeline.x`
 compiled in: its AudioUnitSetProperty rebinding takes over the mixer-to-output connection exactly as on
 the phone (the harness is the main executable), and its SPTPlayerState hook runs on a mock state that
 computes -position the way Spotify's does.

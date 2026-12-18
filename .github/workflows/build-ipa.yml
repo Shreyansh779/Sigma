@@ -8,7 +8,7 @@ on:
         required: false
         type: string
       flex:
-        description: "Include FLEX and the Home scroll profiler (a log.txt in Spotify's Documents/Sigma only with Mod Settings > Mod > Debug log on)"
+        description: "Debug build: FLEX and Frida's gadget in the IPA, plus the unstripped dylib as a symbols artifact"
         default: false
         type: boolean
       upload_method:

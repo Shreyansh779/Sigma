@@ -25,14 +25,12 @@ try:
     import readline  # noqa: F401  arrow keys and history at the prompt
 except ImportError:
     pass
-import subprocess
 import sys
 import time
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-PORT = 8085
 
 # The tree recorder's own helpers (describe, fetch), so both scripts read the phone the same way.
 _spec = importlib.util.spec_from_file_location("record_trees", os.path.join(HERE, "record-trees.py"))
@@ -382,10 +380,7 @@ def main():
 
     tunnel = None
     if url is None:
-        if subprocess.run(["idevice_id", "-l"], capture_output=True, text=True).stdout.strip() == "":
-            sys.exit("no iPhone on USB: plug it in, unlock it, tap Trust if asked, then run again")
-        tunnel = subprocess.Popen(["iproxy", f"{PORT}:{PORT}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        url = f"http://127.0.0.1:{PORT}/tree"
+        tunnel, url = recorder.open_tunnel()
 
     try:
         print(CHECKLIST)

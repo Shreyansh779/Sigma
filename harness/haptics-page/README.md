@@ -22,7 +22,6 @@ row, then a name in its list), and `dump`, which logs the stored keys, what the 
 2026-09-19, iPhone 17 Pro (402pt) and iPhone 13 mini (375pt) on iOS 26.5: both switches off, Controls on with its
 Strength, Music Haptics on in each Follows choice, the Follows list with a line under each choice, and the rows
 fading in under a switch (`slow`); Controls at 40%, Music Haptics at 150% then 120% by VoiceOver and Beat stored
-under their keys and read back by the hooks. The Audio effects page and an SGModPage without shown-while rows
-(`harness/audio-effects-page`, `push=reference`) draw the same pixels as before the slider and visibility were added.
+under their keys and read back by the hooks.
 
 What it does not cover: a real finger on the slider, and how any strength feels, which only a phone can tell.

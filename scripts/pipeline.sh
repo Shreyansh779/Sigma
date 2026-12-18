@@ -56,8 +56,11 @@ fi
 
 APP_DIR="$(unzip -Z1 "$IN" | grep -oE '^Payload/[^/]+\.app/' | sort -u | head -1)"
 [ -n "$APP_DIR" ] || { echo "no Payload/*.app in $IN" >&2; exit 1; }
-SPOTIFY_VERSION="$(unzip -p "$IN" "${APP_DIR}Info.plist" > "$ROOT/out/.info.plist" && plutil -extract CFBundleShortVersionString raw -o - "$ROOT/out/.info.plist")"
-rm -f "$ROOT/out/.info.plist"
+# Spotify's Info.plist, read here, by the Live Activity extension and by the injection; gone once they have.
+INFO_PLIST="$ROOT/out/.info.plist"
+trap 'rm -f "$INFO_PLIST"' EXIT
+unzip -p "$IN" "${APP_DIR}Info.plist" > "$INFO_PLIST"
+SPOTIFY_VERSION="$(plutil -extract CFBundleShortVersionString raw -o - "$INFO_PLIST")"
 # The name carries the mod's version, not Spotify's: it is the one the About page shows and the one
 # worth telling builds apart by. version.txt is read the way tweak/Makefile reads it, so a build from
 # a fork left behind by a release is named for the version it really is.
@@ -118,26 +121,24 @@ FILES+=("$GROUPS_DYLIB")
 EXT_DIR=""
 if xcrun --sdk iphoneos --find swiftc >/dev/null 2>&1; then
   echo "==> building the Live Activity extension"
-  unzip -p "$IN" "${APP_DIR}Info.plist" > "$ROOT/out/.info.plist"
-  if "$ROOT/scripts/build-extension.sh" "$ROOT/out/.info.plist" "$ROOT/out/extension"; then
+  if "$ROOT/scripts/build-extension.sh" "$INFO_PLIST" "$ROOT/out/extension"; then
     EXT_DIR="$ROOT/out/extension"
     FILES+=("$EXT_DIR/SpotifyGlassLiveActivity.appex")
   else
     echo "    the Live Activity extension failed: building without it"
   fi
-  rm -f "$ROOT/out/.info.plist"
 else
   echo "==> no Xcode selected: building without the Live Activity extension"
 fi
 
 echo "==> injecting"
 # -w drops the Watch app: its companion-app key would still name com.spotify.client and block the install.
-unzip -p "$IN" "${APP_DIR}Info.plist" > "$ROOT/out/.info.plist"
-python3 "$ROOT/scripts/merge-local-network-plist.py" "$ROOT/out/.info.plist" \
+python3 "$ROOT/scripts/merge-local-network-plist.py" "$INFO_PLIST" \
   "$ROOT/plist/liquid-glass.plist" "$ROOT/out/.injection.plist"
-rm -f "$ROOT/out/.info.plist"
+rm -f "$INFO_PLIST"
 cyan -i "$IN" -o "$OUT" -f "${FILES[@]}" -l "$ROOT/out/.injection.plist" ${BUNDLE_ID:+-b "$BUNDLE_ID"} ${NAME:+-n "$NAME"} ${ICON:+-k "$ICON"} -w -s --overwrite
 rm -f "$ROOT/out/.injection.plist"
+OUT_ABS="$(cd "$(dirname "$OUT")" && pwd)/$(basename "$OUT")"
 
 if [ "$WITH_FLEX" = 1 ]; then
   # Without it the gadget waits at launch for frida to attach; "required" keeps it from writing code, which
@@ -145,7 +146,6 @@ if [ "$WITH_FLEX" = 1 ]; then
   CONF="$(mktemp -d)"
   mkdir -p "$CONF/${APP_DIR}Frameworks"
   printf '{"interaction":{"type":"listen","address":"127.0.0.1","port":27042,"on_load":"resume"},"code_signing":"required"}' > "$CONF/${APP_DIR}Frameworks/FridaGadget.config"
-  OUT_ABS="$(cd "$(dirname "$OUT")" && pwd)/$(basename "$OUT")"
   (cd "$CONF" && zip -q "$OUT_ABS" "${APP_DIR}Frameworks/FridaGadget.config")
   rm -rf "$CONF"
 fi
@@ -170,7 +170,6 @@ for EXT in WidgetExtension IntentsExtension NotificationServiceExtension; do
 done
 # One zip pass: each update rewrites the whole IPA.
 if [ ${#EXT_BINS[@]} -gt 0 ]; then
-  OUT_ABS="$(cd "$(dirname "$OUT")" && pwd)/$(basename "$OUT")"
   (cd "$PATCH" && zip -q "$OUT_ABS" "${EXT_BINS[@]}")
 fi
 rm -rf "$PATCH"

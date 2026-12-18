@@ -783,9 +783,6 @@ static void after(NSTimeInterval seconds, dispatch_block_t block) {
 }
 
 - (void)runFluid {
-    NSLog(@"[harness] background style %ld, fluid look speed %.2f warp %.2f blur %.0f saturation %.2f brightness %.2f",
-          (long)SGRPlayerBackgroundStyle(), SGRPlayerFluidLook().speed, SGRPlayerFluidLook().warp, SGRPlayerFluidLook().blur,
-          SGRPlayerFluidLook().saturation, SGRPlayerFluidLook().brightness);
     UIImage *second = secondArtwork();
     after(7, ^{
         serve(imageURI(@"ffff"), second, 0.25, NO);
@@ -809,18 +806,6 @@ static void after(NSTimeInterval seconds, dispatch_block_t block) {
         NSLog(@"[harness] the player's transition ends");
         sg_harnessTransitionEnds = 0;
         [NSNotificationCenter.defaultCenter postNotificationName:SGPlayerTransitionEndedNotification object:nil];
-    });
-    after(17, ^{
-        NSLog(@"[harness] sliders pushed");
-        SGSetInt(SGRKeyFluidSpeed, 300);
-        SGSetInt(SGRKeyFluidSaturation, 250);
-        SGSetInt(SGRKeyFluidBlur, 3);
-        [NSNotificationCenter.defaultCenter postNotificationName:SGRPlayerFluidLookDidChangeNotification object:nil];
-    });
-    after(20, ^{
-        NSLog(@"[harness] sliders reset");
-        for (NSString *key in @[SGRKeyFluidSpeed, SGRKeyFluidSaturation, SGRKeyFluidBlur]) [NSUserDefaults.standardUserDefaults removeObjectForKey:key];
-        [NSNotificationCenter.defaultCenter postNotificationName:SGRPlayerFluidLookDidChangeNotification object:nil];
     });
 }
 
@@ -885,7 +870,6 @@ static UIView *viewOfClass(UIView *root, NSString *name);
     NSDictionary *lowTide = @{@"album_title": @"Low Tide", @"artist_name": @"The Harness"};
     UIImage *first = _cover.image, *second = secondArtwork();
     serve(imageURI(@"ffff"), second, 0.25, NO);
-    NSLog(@"[harness] animated: background style %ld", (long)SGRPlayerBackgroundStyle());
     __block float dimBefore = 0;
     _TtC28NowPlaying_ContentLayersImpl24HorizontalVideoViewModel *video = [_TtC28NowPlaying_ContentLayersImpl24HorizontalVideoViewModel new];
 

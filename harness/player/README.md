@@ -43,9 +43,7 @@ come late, out of order, or not at all.
   thumb has settled, and a tap is delivered to the views late through the list's delayed touches, as
   on the phone.
 - `fluid` is the Fluid artwork background: another album at 7 s (the crossfade), paused from 11 to 13 s, the
-  player's open or close announced at 15 s, Speed, Saturation and Blur pushed at 17 s and put back at 20 s,
-  as the page's sliders do. The log's `redesign warp:` lines pair the link's runs and stops with each step
-  and give its cost a frame.
+  player's open or close announced at 15 s.
 
 - `animated` is Animated artwork over local clips, from the folder `HARNESS_CLIPS` names (`canvas.mp4` and
   `late.mp4` at 9:16, `apple.mp4` at 3:4, `bright.mp4` nearly white; make them with ffmpeg, e.g.

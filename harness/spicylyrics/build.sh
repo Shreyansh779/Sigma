@@ -9,8 +9,8 @@ mkdir -p "$OUT"
 
 clang -fobjc-arc -g -O0 -Wall -Werror -DSG_VERSION='"harness"' -o "$OUT/spicytest" \
     "$HERE/main.m" "$HERE/stubs.m" "$SRC/Shared/LyricsSources/SpicyLyrics.m" \
-    "$SRC/Shared/LyricsSources/SGTTML.m" "$SRC/Shared/Lyrics/KaraokeTiming.m" "$SRC/Shared/Lyrics/Protobuf.m" \
+    "$SRC/Shared/LyricsSources/SGTTML.m" "$SRC/Shared/Lyrics/KaraokeTiming.m" "$SRC/Shared/AdBlock/Protobuf.m" "$SRC/Core/SGKeychain.m" \
     -I"$HERE/include" -I"$SRC" -I"$SRC/Shared/LyricsSources" -I"$SRC/Shared/Lyrics" \
-    -framework Foundation
+    -framework Foundation -framework Security
 
 cd "$HERE/fixtures" && "$OUT/spicytest"
