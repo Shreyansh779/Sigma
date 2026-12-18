@@ -1,5 +1,5 @@
-#import <Security/Security.h>
 #import "Core/SGCore.h"
+#import "Core/SGKeychain.h"
 #import "Settings/SGModPage.h"
 #import "Settings/SGPageStyle.h"
 #import "Shared/Lyrics/Lyrics.h"
@@ -14,29 +14,12 @@ static NSString *const kService = @"Sigma.Gemini", *const kAccount = @"api-key";
 
 #pragma mark - the key
 
-static NSDictionary *keyQuery(void) {
-    return @{(__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
-             (__bridge id)kSecAttrService: kService, (__bridge id)kSecAttrAccount: kAccount};
-}
-
 static NSString *storedKey(void) {
-    NSMutableDictionary *query = [keyQuery() mutableCopy];
-    query[(__bridge id)kSecReturnData] = @YES;
-    query[(__bridge id)kSecMatchLimit] = (__bridge id)kSecMatchLimitOne;
-    CFTypeRef data = NULL;
-    if (SecItemCopyMatching((__bridge CFDictionaryRef)query, &data) != errSecSuccess || !data) return nil;
-    NSString *key = [[NSString alloc] initWithData:(__bridge_transfer NSData *)data encoding:NSUTF8StringEncoding];
-    return key.length ? key : nil;
+    return SGKeychainRead(kService, kAccount);
 }
 
 static void storeKey(NSString *key) {
-    SecItemDelete((__bridge CFDictionaryRef)keyQuery());
-    if (!key.length) return;
-    NSMutableDictionary *item = [keyQuery() mutableCopy];
-    item[(__bridge id)kSecValueData] = [key dataUsingEncoding:NSUTF8StringEncoding];
-    item[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly;
-    OSStatus status = SecItemAdd((__bridge CFDictionaryRef)item, NULL);
-    if (status != errSecSuccess) SGLog(@"gemini: the key could not be kept (%d)", (int)status);
+    SGKeychainWrite(kService, kAccount, key, @"gemini");
 }
 
 BOOL SGGeminiKeySet(void) {

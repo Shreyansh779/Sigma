@@ -196,23 +196,21 @@ static void saveLocked(BOOL now) {
     sg_savedAt = CFAbsoluteTimeGetCurrent();
 }
 
-void SGAdBlockCountOne(NSString *label) {
+static void bump(NSString *key) {
     @synchronized (kCounts) {
         NSMutableDictionary<NSString *, NSNumber *> *counts = countsLocked();
-        counts[label] = @(counts[label].unsignedIntegerValue + 1);
+        counts[key] = @(counts[key].unsignedIntegerValue + 1);
         sg_unsaved = YES;
         saveLocked(NO);
     }
 }
 
+void SGAdBlockCountOne(NSString *label) {
+    bump(label);
+}
+
 void SGAdBlockSawOne(NSString *label) {
-    @synchronized (kCounts) {
-        NSMutableDictionary<NSString *, NSNumber *> *counts = countsLocked();
-        NSString *key = checkedKey(label);
-        counts[key] = @(counts[key].unsignedIntegerValue + 1);
-        sg_unsaved = YES;
-        saveLocked(NO);
-    }
+    bump(checkedKey(label));
 }
 
 NSUInteger SGAdBlockChecked(NSString *label) {

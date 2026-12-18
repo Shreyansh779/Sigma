@@ -6,30 +6,18 @@
 #import "Core/SGCore.h"
 #import "Flags.h"
 
-static id forced(NSString *key) {
-    return SGForcedFlagValue(key);
-}
-
 static BOOL boolFor(NSString *key, BOOL orig) {
-    id value = forced(key);
+    id value = SGForcedFlagValue(key);
     return value ? [value boolValue] : orig;
 }
 
 static long intFor(NSString *key, long lower, long upper, long orig) {
-    id value = forced(key);
+    id value = SGForcedFlagValue(key);
     return value ? MAX(lower, MIN(upper, (long)[value longLongValue])) : orig;
 }
 
-// 9.1.88's switch over the system's own glass (default, force_enabled, force_disabled). Default leaves it
-// to Info.plist, where the IPA build turns glass on; a force_disabled from Spotify's servers would take
-// the glass off the redesign's bars. 9.1.90's own Liquid Glass tab bar is off by default, and both looks
-// build on the tab bar as it is, so a server turning it on would pull them apart. Both pinned in both
-// looks, after an override from the All flags page; neither key exists in 9.1.78, so nothing asks.
-static NSString *const kGlassOverride = @"ios-reprise-liquid-glass-override.mode";
-static NSString *const kGlassTabBar = @"ios-navigationui-tabbar-impl.is_liquid_glass_tab_bar_enabled";
-
 static id enumFor(NSString *key, id orig) {
-    id value = forced(key);
+    id value = SGForcedFlagValue(key);
     return [value isKindOfClass:NSString.class] ? value : orig;
 }
 
@@ -63,6 +51,14 @@ static id enumFor(NSString *key, id orig) {
     return enumFor(key, orig);
 }
 %end
+
+// 9.1.88's switch over the system's own glass (default, force_enabled, force_disabled). Default leaves it
+// to Info.plist, where the IPA build turns glass on; a force_disabled from Spotify's servers would take
+// the glass off the redesign's bars. 9.1.90's own Liquid Glass tab bar is off by default, and both looks
+// build on the tab bar as it is, so a server turning it on would pull them apart. Both pinned in both
+// looks, after an override from the All flags page; neither key exists in 9.1.78, so nothing asks.
+static NSString *const kGlassOverride = @"ios-reprise-liquid-glass-override.mode";
+static NSString *const kGlassTabBar = @"ios-navigationui-tabbar-impl.is_liquid_glass_tab_bar_enabled";
 
 %ctor {
     SGRegisterFlagForcer(NO, ^id(NSString *key) {

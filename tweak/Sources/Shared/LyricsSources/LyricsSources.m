@@ -318,7 +318,7 @@ static BOOL betterLines(SGLyricsResult *merged, SGLyricsResult *fresh) {
     return !merged.karaokeLines.count || SGKaraokeLinesTiming(fresh.karaokeLines) < SGKaraokeLinesTiming(merged.karaokeLines);
 }
 
-static NSString *timingName(NSArray<SGKaraokeLine *> *lines) {
+NSString *SGLyricsTimingName(NSArray<SGKaraokeLine *> *lines) {
     switch (SGKaraokeLinesTiming(lines)) {
         case SGKaraokeTimingWords: return @"word timed";
         case SGKaraokeTimingLine: return @"line timed";
@@ -425,7 +425,7 @@ static void finish(SGLyricsWalk *walk) {
     }
     SGLog(@"lyrics: %@ ends with %@", trackID, lyrics
           ? [NSString stringWithFormat:@"%lu %@ lines from %@, %lu page lines",
-             (unsigned long)lyrics.karaokeLines.count, timingName(lyrics.karaokeLines),
+             (unsigned long)lyrics.karaokeLines.count, SGLyricsTimingName(lyrics.karaokeLines),
              lyrics.provider, (unsigned long)lyrics.texts.count]
           : everyoneAsked && failed ? @"nothing, a request failed on the way; not kept, so the next request asks again"
           : everyoneAsked ? @"nothing"

@@ -50,10 +50,6 @@ static id dig(id value, NSString *path) {
     return value;
 }
 
-static BOOL truthy(id value) {
-    return [value respondsToSelector:@selector(boolValue)] && [value boolValue];
-}
-
 // A reply's status code, 0 for one that is missing or not a number (a JSON null threw on integerValue).
 static NSInteger statusOf(id message) {
     id status = dig(message, @"header/status_code");
@@ -234,17 +230,17 @@ static SGLyricsResult *fromPlain(id body) {
 
 // macro.subtitles.get runs the matcher and every lookup in one call; the best shape it has wins.
 static SGLyricsResult *fromCalls(NSDictionary *calls) {
-    if (truthy(dig(calls, @"matcher.track.get/message/body/track/instrumental"))) return nil;
+    if (SGLyricsTruthy(dig(calls, @"matcher.track.get/message/body/track/instrumental"))) return nil;
     id richsync = dig(calls, @"track.richsync.get/message/body/richsync");
     SGLyricsResult *lyrics = nil;
-    if (richsync && !truthy(dig(richsync, @"restricted"))) lyrics = fromRichsync(jsonOf(dig(richsync, @"richsync_body")));
+    if (richsync && !SGLyricsTruthy(dig(richsync, @"restricted"))) lyrics = fromRichsync(jsonOf(dig(richsync, @"richsync_body")));
     if (lyrics) return lyrics;
     id list = dig(calls, @"track.subtitles.get/message/body/subtitle_list");
     id subtitle = [list isKindOfClass:NSArray.class] && [list count] ? dig([list firstObject], @"subtitle") : nil;
-    if (subtitle && !truthy(dig(subtitle, @"restricted"))) lyrics = fromSubtitles(jsonOf(dig(subtitle, @"subtitle_body")));
+    if (subtitle && !SGLyricsTruthy(dig(subtitle, @"restricted"))) lyrics = fromSubtitles(jsonOf(dig(subtitle, @"subtitle_body")));
     if (lyrics) return lyrics;
     id plain = dig(calls, @"track.lyrics.get/message/body/lyrics");
-    return plain && !truthy(dig(plain, @"restricted")) ? fromPlain(dig(plain, @"lyrics_body")) : nil;
+    return plain && !SGLyricsTruthy(dig(plain, @"restricted")) ? fromPlain(dig(plain, @"lyrics_body")) : nil;
 }
 
 #pragma mark - asking
@@ -276,7 +272,7 @@ static SGLyricsResult *withTrack(SGLyricsResult *lyrics, id track) {
     if ([artist isKindOfClass:NSString.class]) result.artist = artist;
     if ([album isKindOfClass:NSString.class]) result.album = album;
     result.seconds = (NSInteger)SGLyricsNumber(track[@"track_length"]);
-    result.instrumental = truthy(track[@"instrumental"]);
+    result.instrumental = SGLyricsTruthy(track[@"instrumental"]);
     return result;
 }
 

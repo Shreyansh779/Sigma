@@ -1,6 +1,7 @@
 #import "Core/SGCore.h"
 #import "Settings/SGModPage.h"
 #import "Headers/SPTPlayer.h"
+#import "Shared/LyricsSources/LyricsSources.h"
 #import "Meanings.h"
 
 static NSString *const kSearch = @"https://genius.com/api/search/song";
@@ -99,13 +100,8 @@ static NSDictionary<NSString *, NSString *> *headers(void) {
 }
 
 static void getJSON(NSString *base, NSDictionary<NSString *, NSString *> *query, void (^done)(NSDictionary *response)) {
-    NSURLComponents *url = [NSURLComponents componentsWithString:base];
-    NSMutableArray<NSURLQueryItem *> *items = [NSMutableArray array];
-    [query enumerateKeysAndObjectsUsingBlock:^(NSString *name, NSString *value, BOOL *stop) {
-        [items addObject:[NSURLQueryItem queryItemWithName:name value:value]];
-    }];
-    url.queryItems = items;
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url.URL cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+    NSURL *url = SGLyricsURL(base, query);
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                        timeoutInterval:10];
     [headers() enumerateKeysAndObjectsUsingBlock:^(NSString *name, NSString *value, BOOL *stop) {
         [request setValue:value forHTTPHeaderField:name];
@@ -124,11 +120,6 @@ static void getJSON(NSString *base, NSDictionary<NSString *, NSString *> *query,
 
 static NSString *stringIn(id value) {
     return [value isKindOfClass:NSString.class] ? value : nil;
-}
-
-// A JSON true; a null (NSNull has no boolValue) or a missing value is false.
-static BOOL truthy(id value) {
-    return [value respondsToSelector:@selector(boolValue)] && [value boolValue];
 }
 
 // The hit whose title and artist both agree with the track's; a song only near it would explain
@@ -157,7 +148,7 @@ static NSNumber *songIn(NSDictionary *response, NSString *title, NSString *artis
 // editors' annotations under it too.
 static SGLyricsMeaningAuthor authorOf(NSDictionary *annotation) {
     NSString *state = stringIn(annotation[@"state"]);
-    if (truthy(annotation[@"verified"]) || [state isEqualToString:@"verified"]) return SGLyricsMeaningByArtist;
+    if (SGLyricsTruthy(annotation[@"verified"]) || [state isEqualToString:@"verified"]) return SGLyricsMeaningByArtist;
     if ([state isEqualToString:@"accepted"]) return SGLyricsMeaningByEditors;
     return SGLyricsMeaningByCommunity;
 }
@@ -165,12 +156,12 @@ static SGLyricsMeaningAuthor authorOf(NSDictionary *annotation) {
 static void addMeanings(NSDictionary *response, NSMutableArray<SGLyricsMeaning *> *into) {
     id referents = response[@"referents"];
     for (NSDictionary *referent in [referents isKindOfClass:NSArray.class] ? referents : @[]) {
-        if (![referent isKindOfClass:NSDictionary.class] || truthy(referent[@"is_description"])) continue;
+        if (![referent isKindOfClass:NSDictionary.class] || SGLyricsTruthy(referent[@"is_description"])) continue;
         NSString *fragment = stringIn(referent[@"fragment"]);
         id annotations = referent[@"annotations"];
         if (!fragment.length || ![annotations isKindOfClass:NSArray.class]) continue;
         for (NSDictionary *annotation in annotations) {
-            if (![annotation isKindOfClass:NSDictionary.class] || truthy(annotation[@"deleted"])) continue;
+            if (![annotation isKindOfClass:NSDictionary.class] || SGLyricsTruthy(annotation[@"deleted"])) continue;
             if ([stringIn(annotation[@"state"]) isEqualToString:@"rejected"]) continue;
             id body = annotation[@"body"];
             NSString *text = [stringIn([body isKindOfClass:NSDictionary.class] ? body[@"plain"] : nil)

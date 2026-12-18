@@ -320,6 +320,15 @@ static __weak SGAlbumQueueNotice *sg_notice;
 }
 @end
 
+static void setFooter(UITableView *table, UIView *footer, CGRect frame) {
+    [UIView performWithoutAnimation:^{
+        footer.frame = frame;
+        table.tableFooterView = footer;
+        [table invalidateIntrinsicContentSize];
+        [table layoutIfNeeded];
+    }];
+}
+
 static void install(UIViewController *menu) {
     NSString *uri = objc_getAssociatedObject(menu, &kURIKey);
     if (!uri) return;
@@ -349,12 +358,7 @@ static void install(UIViewController *menu) {
     UIView *existing = table.tableFooterView;
     if (existing == row) {
         if (!CGSizeEqualToSize(row.bounds.size, CGSizeMake(width, height))) {
-            [UIView performWithoutAnimation:^{
-                row.frame = CGRectMake(0, 0, width, height);
-                table.tableFooterView = row;
-                [table invalidateIntrinsicContentSize];
-                [table layoutIfNeeded];
-            }];
+            setFooter(table, row, CGRectMake(0, 0, width, height));
         }
         return;
     }
@@ -374,20 +378,10 @@ static void install(UIViewController *menu) {
             y += sub.bounds.size.height;
             [container addSubview:sub];
         }
-        container.frame = CGRectMake(0, 0, width, y);
-        [UIView performWithoutAnimation:^{
-            table.tableFooterView = container;
-            [table invalidateIntrinsicContentSize];
-            [table layoutIfNeeded];
-        }];
+        setFooter(table, container, CGRectMake(0, 0, width, y));
         return;
     }
-    [UIView performWithoutAnimation:^{
-        row.frame = CGRectMake(0, 0, width, height);
-        table.tableFooterView = row;
-        [table invalidateIntrinsicContentSize];
-        [table layoutIfNeeded];
-    }];
+    setFooter(table, row, CGRectMake(0, 0, width, height));
 }
 
 %hook _TtC24ContextMenu_InternalImpl25ContextMenuViewController

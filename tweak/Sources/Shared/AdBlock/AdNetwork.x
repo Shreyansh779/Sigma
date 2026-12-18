@@ -234,14 +234,11 @@ static NSHTTPURLResponse *replayFor(NSURLSessionTask *task, NSURLResponse *respo
     if (!(premium || pixieAttributes) || ![response isKindOfClass:NSHTTPURLResponse.class] || ((NSHTTPURLResponse *)response).statusCode != 304) return nil;
     NSURL *url = task.currentRequest.URL;
     NSString *path = url.path.lowercaseString ?: @"";
-    if (premium && isCustomize(path) && cached()) {
-        objc_setAssociatedObject(task, &kServedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        return [[NSHTTPURLResponse alloc] initWithURL:url statusCode:200 HTTPVersion:@"HTTP/2.0" headerFields:@{}];
-    }
-    // Nebula 304: replay the cached patched attributes body. If we have no cached
+    // A 304: replay the cached patched body. If we have no cached
     // copy yet (first ever launch) let the 304 through — the core will use its own
     // disk cache, which is better than handing it an empty attributes body.
-    if ((isNebulaAttributes(path) && cachedNebula()) || (isRemoteConfiguration(path) && cachedRemote())) {
+    if ((premium && isCustomize(path) && cached()) || (isNebulaAttributes(path) && cachedNebula())
+        || (isRemoteConfiguration(path) && cachedRemote())) {
         objc_setAssociatedObject(task, &kServedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         return [[NSHTTPURLResponse alloc] initWithURL:url statusCode:200 HTTPVersion:@"HTTP/2.0" headerFields:@{}];
     }

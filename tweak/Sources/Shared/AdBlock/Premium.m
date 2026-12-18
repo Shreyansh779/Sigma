@@ -513,33 +513,9 @@ NSData *SGPatchBootstrap(NSData *body) {
 // not wrapped in a UCS envelope. Its wire layout is:
 //   AccountAttributesResponse { 1: repeated { 1: key (string), 2: AccountAttribute { 2: bool, 4: string } } }
 // That is exactly what patchAttributes() already handles (it is also field 3 of UcsResponse,
-// unpacked the same way). We parse it, apply the same forced/stripped tables and re-serialize.
+// unpacked the same way), so it goes through the same forced/stripped tables.
 NSData *SGPatchNebulaAttributes(NSData *body) {
-    NSMutableArray<SGPBField *> *fields = SGPBParse(body);
-    if (!fields) return nil;
-    // The repeated entries are field 1 in AccountAttributesResponse.
-    NSDictionary<NSString *, id> *forced = forcedAttributes();
-    NSMutableArray<SGPBField *> *out = [NSMutableArray array];
-    NSMutableSet<NSString *> *seen = [NSMutableSet set];
-    for (SGPBField *field in fields) {
-        if (field.number != 1 || field.wire != 2) {
-            [out addObject:field];
-            continue;
-        }
-        // Each field-1 entry: { 1: key (string), 2: AccountAttribute { 2: bool, 4: string } }
-        NSString *key = SGPBText(SGPBFirst(SGPBParse(field.payload), 1));
-        if (!key || (!forced[key] && !stripped(key))) {
-            [out addObject:field];
-            continue;
-        }
-        if (!forced[key]) continue;   // stripped, drop it
-        [seen addObject:key];
-        [out addObject:attributeEntry(key, forced[key])];
-    }
-    for (NSString *key in forced) {
-        if (![seen containsObject:key]) [out addObject:attributeEntry(key, forced[key])];
-    }
-    return SGPBSerialize(out);
+    return patchAttributes(body);
 }
 
 // 9.2+: remote-config-resolver/v3/configuration returns a bare ResolveResponse,
@@ -547,9 +523,7 @@ NSData *SGPatchNebulaAttributes(NSData *body) {
 //   ResolveResponse { 1: ResolveConfiguration { 3: repeated AssignedValue { ... } } }
 // patchConfiguration() already handles the inner ResolveConfiguration blob.
 NSData *SGPatchRemoteConfiguration(NSData *body) {
-    NSMutableArray<SGPBField *> *fields = SGPBParse(body);
-    if (!fields) return nil;
-    // field 1 = ResolveConfiguration, field 3 inside it = repeated AssignedValue
+    // SGPBEdit answers nil for a body that doesn't parse. field 1 = ResolveConfiguration, field 3 inside it = repeated AssignedValue
     NSData *result = SGPBEdit(body, @[@1], ^NSData *(NSData *resolveConfig) {
         return patchConfiguration(resolveConfig);
     });

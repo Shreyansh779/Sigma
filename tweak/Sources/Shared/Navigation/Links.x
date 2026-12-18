@@ -325,6 +325,21 @@ static void openShortLink(NSURL *url) {
 }
 %end
 
+// A link Spotify is about to call invalid: a short link, or one the rewrite turns into a Spotify URI, is opened
+// instead; YES when it was, so the alert is skipped.
+static BOOL openedInsteadOfAlert(NSURL *uri, NSString *kind) {
+    NSURL *rewritten = rewrittenURI(uri.absoluteString);
+    if (isShortLink(rewritten ?: uri)) {
+        openShortLink(rewritten ?: uri);
+        return YES;
+    }
+    if (rewritten && SGOpenSpotifyURI(rewritten)) {
+        SGLog(@"links: intercepted %@ alert for %@, opened %@", kind, uri, rewritten);
+        return YES;
+    }
+    return NO;
+}
+
 %hook SPTLinkDispatcherImplementation
 - (void)setMainUILoaded:(BOOL)loaded {
     %orig;
@@ -347,30 +362,12 @@ static void openShortLink(NSURL *url) {
 
 - (void)URISchemeDispatcher:(id)dispatcher showInvalidSpotifyLinkMessageForURI:(NSURL *)uri {
     sg_linkDispatcher = (SPTLinkDispatcherImplementation *)self;
-    NSURL *rewritten = rewrittenURI(uri.absoluteString);
-    if (isShortLink(rewritten ?: uri)) {
-        openShortLink(rewritten ?: uri);
-        return;
-    }
-    if (rewritten && SGOpenSpotifyURI(rewritten)) {
-        SGLog(@"links: intercepted invalid spotify link alert for %@, opened %@", uri, rewritten);
-        return;
-    }
-    %orig;
+    if (!openedInsteadOfAlert(uri, @"invalid spotify link")) %orig;
 }
 
 - (void)URISchemeDispatcher:(id)dispatcher showInvalidLinkMessageForURI:(NSURL *)uri {
     sg_linkDispatcher = (SPTLinkDispatcherImplementation *)self;
-    NSURL *rewritten = rewrittenURI(uri.absoluteString);
-    if (isShortLink(rewritten ?: uri)) {
-        openShortLink(rewritten ?: uri);
-        return;
-    }
-    if (rewritten && SGOpenSpotifyURI(rewritten)) {
-        SGLog(@"links: intercepted invalid link alert for %@, opened %@", uri, rewritten);
-        return;
-    }
-    %orig;
+    if (!openedInsteadOfAlert(uri, @"invalid link")) %orig;
 }
 %end
 

@@ -11,8 +11,8 @@
 // An app ships its key to every user, so it takes a publishable key (sl_pk_) with the No origin header
 // entry allowed, as the API's docs ask; a secret key is for a server. Answers and misses are kept per
 // track for the session, a rate limit is waited out, and a refused key is not tried again for a while.
-#import <Security/Security.h>
 #import "Core/SGCore.h"
+#import "Core/SGKeychain.h"
 #import "Settings/SGModPage.h"
 #import "Settings/SGPageStyle.h"
 #import "LyricsSources.h"
@@ -32,11 +32,8 @@ NSString *const SGSpicyLyricsKey = @"spicylyrics";
 
 #pragma mark - the key
 
-static void storeKey(NSString *key);
-
-static NSDictionary *keyQuery(void) {
-    return @{(__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
-             (__bridge id)kSecAttrService: kService, (__bridge id)kSecAttrAccount: kAccount};
+static void storeKey(NSString *key) {
+    SGKeychainWrite(kService, kAccount, key, @"spicy lyrics");
 }
 
 // The key Sigma kept in the settings before it lived in the Keychain: moved there once, and taken out of the
@@ -54,23 +51,7 @@ static NSString *storedKey(void) {
         storeKey(earlier);
         for (NSString *key in @[kEarlierKey, kEarliestKey, @"sigma.spicylyrics.refused", @"spotipw.spicylyrics.refused"]) [store removeObjectForKey:key];
     });
-    NSMutableDictionary *query = [keyQuery() mutableCopy];
-    query[(__bridge id)kSecReturnData] = @YES;
-    query[(__bridge id)kSecMatchLimit] = (__bridge id)kSecMatchLimitOne;
-    CFTypeRef data = NULL;
-    if (SecItemCopyMatching((__bridge CFDictionaryRef)query, &data) != errSecSuccess || !data) return nil;
-    NSString *key = [[NSString alloc] initWithData:(__bridge_transfer NSData *)data encoding:NSUTF8StringEncoding];
-    return key.length ? key : nil;
-}
-
-static void storeKey(NSString *key) {
-    SecItemDelete((__bridge CFDictionaryRef)keyQuery());
-    if (!key.length) return;
-    NSMutableDictionary *item = [keyQuery() mutableCopy];
-    item[(__bridge id)kSecValueData] = [key dataUsingEncoding:NSUTF8StringEncoding];
-    item[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly;
-    OSStatus status = SecItemAdd((__bridge CFDictionaryRef)item, NULL);
-    if (status != errSecSuccess) SGLog(@"spicy lyrics: the key could not be kept (%d)", (int)status);
+    return SGKeychainRead(kService, kAccount);
 }
 
 BOOL SGSpicyLyricsKeySet(void) {

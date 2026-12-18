@@ -14,6 +14,11 @@ static inline double SGLyricsNumber(id value) {
     return [value isKindOfClass:NSNumber.class] || [value isKindOfClass:NSString.class] ? [value doubleValue] : 0;
 }
 
+// A JSON true; a null (NSNull has no boolValue) or a missing value is false.
+static inline BOOL SGLyricsTruthy(id value) {
+    return [value respondsToSelector:@selector(boolValue)] && [value boolValue];
+}
+
 // The sources in the order they are asked, as their keys. Unset means the order below, so a source
 // added in a later version joins the end of everyone's list instead of shuffling it.
 #define SGKeyLyricsProviders @"spotifyglass.lyricsProviders"
@@ -122,6 +127,8 @@ void SGLyricsMigrateLegacyKeys(void);
 
 // The requests the sources share; each calls back on the main queue, with nil when it failed.
 NSURL *SGLyricsURL(NSString *base, NSDictionary<NSString *, NSString *> *query);
+// "word timed", "line timed" or "untimed", for the log.
+NSString *SGLyricsTimingName(NSArray<SGKaraokeLine *> *lines);
 void SGLyricsGetJSON(NSURL *url, NSDictionary<NSString *, NSString *> *headers, void (^done)(id root));
 // The same with the reply's status and headers, and the body read whatever the status: an error's
 // body says why. response is nil when the request never got an answer.
