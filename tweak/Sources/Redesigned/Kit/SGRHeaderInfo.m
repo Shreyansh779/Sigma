@@ -44,10 +44,7 @@ static BOOL setText(UILabel *label, NSString *text) {
 // Each face of the Encore facepile under `row` is a plain UIImageView inside an AvatarView; the pile's icon
 // disc and its "+N" are not faces. Left to right, as the pile draws them.
 static NSArray<UIImageView *> *faceViewsIn(UIView *row, BOOL *found) {
-    __block UIView *pile = nil;
-    SGForEachView(row, ^(UIView *v) {
-        if (!pile && [NSStringFromClass(v.class) containsString:@"FacepileView"]) pile = v;
-    });
+    UIView *pile = SGFirstView(row, ^BOOL(UIView *v) { return [NSStringFromClass(v.class) containsString:@"FacepileView"]; });
     *found = pile != nil;
     if (!pile) return nil;
     NSMutableArray<UIImageView *> *faces = [NSMutableArray array];

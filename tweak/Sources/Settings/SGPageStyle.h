@@ -49,11 +49,11 @@ void SGOpenURL(NSString *url);
 extern NSString *const SGRepoURL;
 // The controller on top of the key window, through whatever is presented over it.
 UIViewController *SGTopController(void);
+// An alert with one OK button, presented by `owner`, or the top controller when it is nil.
+void SGShowNotice(UIViewController *owner, NSString *title, NSString *message);
 // The Spotify build the mod is made for (AGENTS.md lists what else follows it on a bump).
 extern NSString *const SGSupportedSpotifyVersion;
 // What else it is run and checked on, and what ran cleanly in a short test only. A version in neither list
 // gets the "isn't supported" alert (App/About/Compatibility.m).
 extern NSArray<NSString *> *SGSupportedSpotifyVersions(void);
 extern NSArray<NSString *> *SGLikelyWorksSpotifyVersions(void);
-// The controller on top of the key window, through whatever is presented over it.
-UIViewController *SGTopController(void);

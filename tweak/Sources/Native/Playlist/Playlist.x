@@ -23,20 +23,12 @@
 @end
 
 static UIView *viewNamed(UIView *root, NSString *marker) {
-    __block UIView *found = nil;
-    SGForEachView(root, ^(UIView *v) {
-        if (!found && [NSStringFromClass(v.class) containsString:marker]) found = v;
-    });
-    return found;
+    return SGFirstView(root, ^BOOL(UIView *v) { return [NSStringFromClass(v.class) containsString:marker]; });
 }
 
 // A prefix, not the whole identifier: the download button carries its state in the tail.
 static UIView *identNamed(UIView *root, NSString *ident) {
-    __block UIView *found = nil;
-    SGForEachView(root, ^(UIView *v) {
-        if (!found && [v.accessibilityIdentifier hasPrefix:ident]) found = v;
-    });
-    return found;
+    return SGFirstView(root, ^BOOL(UIView *v) { return [v.accessibilityIdentifier hasPrefix:ident]; });
 }
 
 // Only ever hides. A switch turned off again shows after Spotify restarts, like every other one.

@@ -98,11 +98,9 @@ static NSArray<UIControl *> *chips(UIStackView *stack) {
 // The chip in effect: selected, or drawn solid with its glass hidden (home-feed-default, trees 2026-10-11).
 static BOOL chosen(UIControl *chip) {
     if (chip.selected) return YES;
-    __block BOOL solid = NO;
-    SGForEachView(chip, ^(UIView *v) {
-        if ([NSStringFromClass(v.class) containsString:@"ChipGlassView"] && v.hidden) solid = YES;
-    });
-    return solid;
+    return SGFirstView(chip, ^BOOL(UIView *v) {
+        return [NSStringFromClass(v.class) containsString:@"ChipGlassView"] && v.hidden;
+    }) != nil;
 }
 
 static NSArray<UIMenuElement *> *menuElements(void) {

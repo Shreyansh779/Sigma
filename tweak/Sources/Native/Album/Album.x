@@ -23,11 +23,7 @@ static UIView *albumPageOf(UIView *view) {
 }
 
 static UIView *identNamed(UIView *root, NSString *ident) {
-    __block UIView *found = nil;
-    SGForEachView(root, ^(UIView *v) {
-        if (!found && [v.accessibilityIdentifier hasPrefix:ident]) found = v;
-    });
-    return found;
+    return SGFirstView(root, ^BOOL(UIView *v) { return [v.accessibilityIdentifier hasPrefix:ident]; });
 }
 
 #pragma mark - header buttons

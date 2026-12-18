@@ -62,20 +62,14 @@ static BOOL isHome(UIView *item, UIView *tabBar) {
 }
 
 static UILabel *labelIn(UIView *item) {
-    __block UILabel *label = nil;
-    SGForEachView(item, ^(UIView *v) {
-        if (!label && [v isKindOfClass:UILabel.class] && ((UILabel *)v).text.length) label = (UILabel *)v;
-    });
-    return label;
+    return (UILabel *)SGFirstView(item, ^BOOL(UIView *v) { return [v isKindOfClass:UILabel.class] && ((UILabel *)v).text.length; });
 }
 
 static UIView *iconIn(UIView *item) {
-    __block UIView *icon = nil;
-    SGForEachView(item, ^(UIView *v) {
-        if (icon || v.bounds.size.width < 2) return;
-        if ([v isKindOfClass:UIImageView.class] || [NSStringFromClass(v.class) containsString:@"IconView"]) icon = v;
+    return SGFirstView(item, ^BOOL(UIView *v) {
+        if (v.bounds.size.width < 2) return NO;
+        return [v isKindOfClass:UIImageView.class] || [NSStringFromClass(v.class) containsString:@"IconView"];
     });
-    return icon;
 }
 
 // Spotify paints the selected tab's label white and the rest #B3B3B3.

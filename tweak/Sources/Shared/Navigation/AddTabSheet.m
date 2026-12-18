@@ -62,12 +62,6 @@ static UIView *withChevron(UIView *view) {
     return box;
 }
 
-static void showProblem(UIViewController *page, NSString *title, NSString *message) {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
-    [page presentViewController:alert animated:YES completion:nil];
-}
-
 #pragma mark - Choose a Link
 
 @interface SGTabLinkPage : SGPage
@@ -160,7 +154,7 @@ static void showProblem(UIViewController *page, NSString *title, NSString *messa
     BOOL spotify = [url.scheme.lowercaseString isEqualToString:@"spotify"];
     if (!spotify || routeOf(url, @"custom") == SGLinkRouteNone) {
         NSString *what = text.length ? text : @"nothing";
-        showProblem(self, @"Can't Use That Link",
+        SGShowNotice(self, @"Can't Use That Link",
                     spotify ? [NSString stringWithFormat:@"Spotify has nowhere to open %@, so it would not work as a tab.", url.absoluteString]
                             : [NSString stringWithFormat:@"%@ is not a share link or a spotify: URI.", what]);
         return;

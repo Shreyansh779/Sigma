@@ -2,6 +2,8 @@
 #import <UIKit/UIKit.h>
 
 void SGForEachView(UIView *view, void (^fn)(UIView *));
+// The first view, in SGForEachView's order (`root` first, then depth first), that passes `test`; nil if none.
+UIView *SGFirstView(UIView *root, BOOL (^test)(UIView *view));
 // Whether no view from `view` up to (not including) `root` is hidden.
 BOOL SGShownUnder(UIView *view, UIView *root);
 CGRect SGFrameIn(UIView *view, UIView *target);

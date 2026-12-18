@@ -153,10 +153,7 @@ static NSArray<UIView *> *placeRoot(UIView *header) {
     NSMutableArray<UIView *> *trailing = controlsIn(header, @[
         @"YourLibraryHeader.recents", @"YourLibraryHeader.search", @"YourLibraryHeader.plus",
     ], keys);
-    __block UIView *face = nil;
-    SGForEachView(header, ^(UIView *view) {
-        if (!face && isFace(view) && view.bounds.size.width > 1) face = view;
-    });
+    UIView *face = SGFirstView(header, ^BOOL(UIView *view) { return isFace(view) && view.bounds.size.width > 1; });
     if (face) [trailing addObject:face];
     if (!trailing.count) return trailing;
 

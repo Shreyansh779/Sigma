@@ -441,9 +441,6 @@ void SGRClearCellPaint(UIView *cell) {
     clearPaint(cell, cell, cell.bounds.size.width * kPaintedShare);
 }
 
-// The way a tap on Spotify's own button would fire it: the first control under it, through the actions
-// it registered, and through accessibility for an Encore control that reads its touches from a gesture
-// recognizer instead -- which is every one of Spotify's own Swift controls.
 void SGRClearBaseSurface(UIView *view) {
     UIColor *color = view.backgroundColor;
     if (color && SGIsBaseSurface(color.CGColor)) view.backgroundColor = UIColor.clearColor;
@@ -472,12 +469,12 @@ void SGRExpandCell(UICollectionViewCell *cell, const void *key) {
     cell.accessibilityElementsHidden = NO;
 }
 
+// The way a tap on Spotify's own button would fire it: the first control under it, through the actions
+// it registered, and through accessibility for an Encore control that reads its touches from a gesture
+// recognizer instead -- which is every one of Spotify's own Swift controls.
 void SGRActivate(UIView *source) {
     if (!source) return;
-    __block UIControl *control = nil;
-    SGForEachView(source, ^(UIView *v) {
-        if (!control && [v isKindOfClass:UIControl.class]) control = (UIControl *)v;
-    });
+    UIControl *control = (UIControl *)SGFirstView(source, ^BOOL(UIView *v) { return [v isKindOfClass:UIControl.class]; });
     if (control && SGRFire(control)) return;
     id target = control ?: source;
     static NSMutableSet<NSString *> *logged;

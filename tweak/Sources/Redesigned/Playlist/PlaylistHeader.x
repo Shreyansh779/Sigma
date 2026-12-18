@@ -78,11 +78,7 @@ UIViewController *SGRPlaylistHeaderOf(UIView *view) {
 // nothing. The album page found the same (Album/AlbumHeader.x) and masks its gradients.
 
 static UIView *firstOfClass(UIView *root, Class wanted) {
-    __block UIView *found = nil;
-    SGForEachView(root, ^(UIView *v) {
-        if (!found && [v isKindOfClass:wanted]) found = v;
-    });
-    return found;
+    return SGFirstView(root, ^BOOL(UIView *v) { return [v isKindOfClass:wanted]; });
 }
 
 #pragma mark - the cover, full bleed
@@ -283,10 +279,7 @@ static NSString *firstText(UIView *root, UIView *skip) {
 // shared playlist's reads "Darkk" as well, with the others in the facepile. Looked for no further up than the
 // facepile's own row, where the title would be the next label found.
 static NSString *creatorIn(UIView *block) {
-    __block UIView *facepile = nil;
-    SGForEachView(block, ^(UIView *v) {
-        if (!facepile && [NSStringFromClass(v.class) containsString:@"FacepileView"]) facepile = v;
-    });
+    UIView *facepile = SGFirstView(block, ^BOOL(UIView *v) { return [NSStringFromClass(v.class) containsString:@"FacepileView"]; });
     UIView *row = facepile.superview;
     for (NSUInteger level = 0; row && row != block && level < 3; level++, row = row.superview) {
         NSString *name = firstText(row, facepile);

@@ -219,10 +219,7 @@ static void selectRow(UITableView *table, NSIndexPath *path) {
         [table layoutIfNeeded];
         cell = [table cellForRowAtIndexPath:path];
     }
-    __block UIControl *control = nil;
-    SGForEachView(cell, ^(UIView *view) {
-        if (!control && [view isKindOfClass:UIControl.class] && view.userInteractionEnabled) control = (UIControl *)view;
-    });
+    UIControl *control = (UIControl *)SGFirstView(cell, ^BOOL(UIView *view) { return [view isKindOfClass:UIControl.class] && view.userInteractionEnabled; });
     SGLog(@"system menu: the sheet's table has no didSelect, so %@ (row %ld%@)", fireControl(control), (long)path.row, cell ? @"" : @", no cell");
 }
 

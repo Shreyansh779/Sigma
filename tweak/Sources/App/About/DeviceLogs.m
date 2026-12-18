@@ -90,11 +90,7 @@
 
 - (void)copyLogs {
     UIPasteboard.generalPasteboard.string = self.contents ?: @"";
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Logs copied"
-                                                                   message:@"The recent diagnostics are on the clipboard."
-                                                            preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
+    SGShowNotice(self, @"Logs copied", @"The recent diagnostics are on the clipboard.");
 }
 
 - (void)shareLogs {

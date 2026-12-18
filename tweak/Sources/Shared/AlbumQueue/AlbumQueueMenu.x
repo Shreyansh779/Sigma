@@ -61,9 +61,7 @@ static BOOL hasNativeQueueRow(UITableView *table) {
             NSIndexPath *path = [NSIndexPath indexPathForRow:index inSection:section];
             UITableViewCell *cell = [table cellForRowAtIndexPath:path];
             cell = cell ?: [table.dataSource tableView:table cellForRowAtIndexPath:path];
-            __block BOOL found = NO;
-            SGForEachView(cell, ^(UIView *v) { if (isNativeQueueView(v)) found = YES; });
-            if (found) return YES;
+            if (SGFirstView(cell, ^BOOL(UIView *v) { return isNativeQueueView(v); })) return YES;
         }
     }
     return NO;

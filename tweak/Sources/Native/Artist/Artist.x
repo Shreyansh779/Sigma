@@ -23,11 +23,7 @@ static BOOL onArtistPage(UIView *view) {
 }
 
 static UIView *identNamed(UIView *root, NSString *ident) {
-    __block UIView *found = nil;
-    SGForEachView(root, ^(UIView *v) {
-        if (!found && [v.accessibilityIdentifier hasPrefix:ident]) found = v;
-    });
-    return found;
+    return SGFirstView(root, ^BOOL(UIView *v) { return [v.accessibilityIdentifier hasPrefix:ident]; });
 }
 
 #pragma mark - header
@@ -146,10 +142,7 @@ static void applyPhotoFade(UIView *header) {
     UIView *artwork = identNamed(header, @"Components.Header.UI.ArtworkImage");
     UIView *clip = childOfHeader(artwork, header);
     if (!artwork || !clip || clip == artwork) return;
-    __block UIImageView *source = nil;
-    SGForEachView(artwork, ^(UIView *v) {
-        if (!source && [v isKindOfClass:UIImageView.class] && ((UIImageView *)v).image) source = (UIImageView *)v;
-    });
+    UIImageView *source = (UIImageView *)SGFirstView(artwork, ^BOOL(UIView *v) { return [v isKindOfClass:UIImageView.class] && ((UIImageView *)v).image; });
 
     static char backdropKey, sourceKey;
     UIImageView *backdrop = objc_getAssociatedObject(header, &backdropKey);

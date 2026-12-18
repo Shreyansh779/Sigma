@@ -5,6 +5,15 @@ void SGForEachView(UIView *view, void (^fn)(UIView *)) {
     for (UIView *sub in view.subviews) SGForEachView(sub, fn);
 }
 
+UIView *SGFirstView(UIView *root, BOOL (^test)(UIView *view)) {
+    if (test(root)) return root;
+    for (UIView *sub in root.subviews) {
+        UIView *found = SGFirstView(sub, test);
+        if (found) return found;
+    }
+    return nil;
+}
+
 BOOL SGShownUnder(UIView *view, UIView *root) {
     for (UIView *v = view; v && v != root; v = v.superview) {
         if (v.hidden) return NO;
@@ -26,19 +35,13 @@ BOOL SGIsInside(UIView *view, UIView *root) {
 }
 
 UIStackView *SGRowIn(UIView *host) {
-    __block UIStackView *row = nil;
-    SGForEachView(host, ^(UIView *v) {
-        if (!row && [v isKindOfClass:UIStackView.class] && v.bounds.size.width > 200 && ((UIStackView *)v).arrangedSubviews.count >= 2) row = (UIStackView *)v;
+    return (UIStackView *)SGFirstView(host, ^BOOL(UIView *v) {
+        return [v isKindOfClass:UIStackView.class] && v.bounds.size.width > 200 && ((UIStackView *)v).arrangedSubviews.count >= 2;
     });
-    return row;
 }
 
 BOOL SGHasClass(UIView *root, NSString *marker) {
-    __block BOOL found = NO;
-    SGForEachView(root, ^(UIView *v) {
-        if (!found && [NSStringFromClass(v.class) containsString:marker]) found = YES;
-    });
-    return found;
+    return SGFirstView(root, ^BOOL(UIView *v) { return [NSStringFromClass(v.class) containsString:marker]; }) != nil;
 }
 
 BOOL SGKeepsColor(UIView *view) {

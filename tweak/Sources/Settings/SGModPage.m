@@ -996,9 +996,7 @@ static void showWaiting(UITableViewCell *cell, BOOL waiting, NSString *switchTit
     NSIndexPath *path = [self pathOf:button];
     if (!path) return;
     SGModRow *row = [self rowAt:path];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:row.title message:row.info preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
+    SGShowNotice(self, row.title, row.info);
 }
 
 // A UISwitch or an SGGlowSwitch, both answering isOn.
@@ -1029,12 +1027,8 @@ static void showWaiting(UITableViewCell *cell, BOOL waiting, NSString *switchTit
 
 // A locked row will not move, and nothing on it says why.
 - (void)explainLock {
-    UIAlertController *alert = [UIAlertController
-        alertControllerWithTitle:@"Overridden by another setting"
-                         message:@"Another switch is forcing this flag, so the row shows what it forces instead of taking a value of its own."
-                  preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
+    SGShowNotice(self, @"Overridden by another setting",
+                 @"Another switch is forcing this flag, so the row shows what it forces instead of taking a value of its own.");
 }
 
 - (void)warn:(SGModRow *)row {

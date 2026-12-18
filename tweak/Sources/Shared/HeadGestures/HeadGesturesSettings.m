@@ -15,15 +15,9 @@ static NSArray<NSString *> *actionNames(void) {
              @"Shuffle", @"Repeat", @"Like"];
 }
 
-static void say(NSString *title, NSString *message) {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
-    [SGTopController() presentViewController:alert animated:YES completion:nil];
-}
-
 static BOOL headTracking(void) {
     if (SGHeadGesturesAvailable()) return YES;
-    say(@"No head tracking", @"This iPhone cannot read the motion of headphones.");
+    SGShowNotice(nil, @"No head tracking", @"This iPhone cannot read the motion of headphones.");
     return NO;
 }
 

@@ -278,6 +278,12 @@ UIViewController *SGTopController(void) {
     return top;
 }
 
+void SGShowNotice(UIViewController *owner, NSString *title, NSString *message) {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+    [(owner ?: SGTopController()) presentViewController:alert animated:YES completion:nil];
+}
+
 // The fork's repo. Its links stay hidden while this is nil.
 NSString *const SGRepoURL = @"https://github.com/Shreyansh779/Sigma";
 

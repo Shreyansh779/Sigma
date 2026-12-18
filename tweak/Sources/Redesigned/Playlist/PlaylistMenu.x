@@ -154,8 +154,7 @@ static NSString *const kSelectPillIdentifier = @"PlaylistCuration.SelectButton";
 
 static UICollectionView *selectableList(UIView *page) {
     Class row = NSClassFromString(@"_TtC31ListUXPlatform_ListSelectionKit21SelectableContentView");
-    __block UIView *found = nil;
-    if (row) SGForEachView(page, ^(UIView *v) { if (!found && [v isKindOfClass:row]) found = v; });
+    UIView *found = row ? SGFirstView(page, ^BOOL(UIView *v) { return [v isKindOfClass:row]; }) : nil;
     UIView *list = found.superview;
     while (list && ![list isKindOfClass:UICollectionView.class]) list = list.superview;
     return (UICollectionView *)list;
