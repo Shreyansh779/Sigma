@@ -216,13 +216,3 @@ void SGArtworkCrop(NSURL *file, NSString *identifier, CGFloat aspect, void (^don
         });
     }];
 }
-
-void SGArtworkFirstFrame(NSURL *file, void (^done)(CGImageRef frame)) {
-    AVAssetImageGenerator *generator = [AVAssetImageGenerator assetImageGeneratorWithAsset:[AVURLAsset URLAssetWithURL:file options:nil]];
-    generator.appliesPreferredTrackTransform = YES;
-    generator.requestedTimeToleranceBefore = kCMTimeZero;
-    generator.requestedTimeToleranceAfter = kCMTimeZero;
-    [generator generateCGImageAsynchronouslyForTime:kCMTimeZero completionHandler:^(CGImageRef frame, CMTime actual, NSError *error) {
-        done(frame);
-    }];
-}

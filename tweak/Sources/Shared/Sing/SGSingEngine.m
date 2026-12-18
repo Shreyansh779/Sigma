@@ -594,10 +594,6 @@ bool SGSingEngineGaveUp(SGSingEngine *engine) {
     return atomic_load(&engine->gaveUp);
 }
 
-bool SGSingEngineOn(SGSingEngine *engine) {
-    return atomic_load(&engine->on);
-}
-
 bool SGSingEngineSeparating(SGSingEngine *engine) {
     return engine && atomic_load(&engine->on) && !atomic_load(&engine->paused) && atomic_load(&engine->hasSeparator) && !atomic_load(&engine->gaveUp);
 }

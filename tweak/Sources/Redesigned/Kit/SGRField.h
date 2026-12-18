@@ -45,9 +45,6 @@ extern NSNotificationName const SGRFieldColorDidChangeNotification;
 // A colour Spotify already has for the page (the player's background colour), made fit to be a field
 // and shown until the first artwork has been read; ignored after that.
 - (void)setProvisionalColor:(UIColor *)color;
-// A colour the page already picked for itself, made fit to be a field; it wins over the one read from the
-// artwork. nil keeps what is set.
-- (void)setPreferredColor:(UIColor *)color;
 // Reads the artwork off the main thread and crossfades the result in (without animation when
 // `animated` is NO or the field is not in a window). The same image, or the same non-nil identity,
 // as the last call is a no-op, and a result that lands after a newer call is dropped. nil keeps

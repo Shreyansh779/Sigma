@@ -340,10 +340,6 @@ NSTimeInterval SGSingLoaderFastSeconds(void) {
     return sg_fastLoad ? CFAbsoluteTimeGetCurrent() - sg_fastLoad.began : 0;
 }
 
-unsigned SGSingLoaderAttempts(void) {
-    return sg_attempts;
-}
-
 unsigned SGSingLoaderOutstanding(void) {
     return sg_outstanding;
 }

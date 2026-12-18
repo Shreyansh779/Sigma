@@ -40,14 +40,6 @@ SGModRow *SGOptionRow(NSString *title, NSString *subtitle, NSString *key) {
     return row;
 }
 
-// A switch whose work is not finished: turning it on says so first, and offers the repo to anyone
-// who would rather fix it than live with it.
-SGModRow *SGUnstableRow(NSString *title, NSString *subtitle, NSString *key, NSString *warning) {
-    SGModRow *row = SGSwitchRow(title, subtitle, key);
-    row.warning = warning;
-    return row;
-}
-
 SGModRow *SGFlagRow(NSString *title, NSString *key) {
     SGModRow *row = SGHideRow(title, nil, key);
     row.flag = YES;
@@ -265,10 +257,6 @@ void SGPickColor(NSString *title, NSInteger initial, void (^picked)(NSInteger rg
     SGPresentDark(nav);
     objc_setAssociatedObject(nav, @selector(confirm), sheet, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [SGTopController() presentViewController:nav animated:YES completion:nil];
-}
-
-SGModRow *SGLinkRow(NSString *title, NSString *subtitle, NSString *url) {
-    return SGActionRow(title, subtitle, ^{ SGOpenURL(url); });
 }
 
 // A value on the right and a tap: the Updates row reads its status out of About/Update.m every tick,

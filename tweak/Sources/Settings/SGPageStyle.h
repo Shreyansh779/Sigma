@@ -49,7 +49,6 @@ void SGOpenURL(NSString *url);
 extern NSString *const SGRepoURL;
 // The controller on top of the key window, through whatever is presented over it.
 UIViewController *SGTopController(void);
-extern NSString *const SGDiscordURL;
 // The Spotify build the mod is made for (AGENTS.md lists what else follows it on a bump).
 extern NSString *const SGSupportedSpotifyVersion;
 // What else it is run and checked on, and what ran cleanly in a short test only. A version in neither list

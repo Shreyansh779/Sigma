@@ -15,8 +15,6 @@ typedef struct SGDSPEngine SGDSPEngine;
 
 // Stereo at `sampleRate`, every effect off, output gain 0 dB. NULL when out of memory.
 SGDSPEngine *SGDSPEngineCreate(double sampleRate);
-// Only once nothing renders through it.
-void SGDSPEngineFree(SGDSPEngine *engine);
 
 // Any thread.
 double SGDSPEngineSampleRate(const SGDSPEngine *engine);

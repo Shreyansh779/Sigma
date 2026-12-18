@@ -48,7 +48,6 @@ void SGSingEngineDestroy(SGSingEngine *engine);
 // The separator the worker runs, nil for none (what plays is then dry).
 void SGSingEngineSetSeparator(SGSingEngine *engine, SGSingSeparator *separator);
 void SGSingEngineSetOn(SGSingEngine *engine, bool on);
-bool SGSingEngineOn(SGSingEngine *engine);
 // On, not held, with a separator and not given up: the lead is kept up for the vocals.
 bool SGSingEngineSeparating(SGSingEngine *engine);
 // The vocals' level from 0 (gone) through 1 (as the song has them) to 2 (the vocals alone, the rest gone).

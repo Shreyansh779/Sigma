@@ -41,40 +41,6 @@ NSInteger SGRAccentRGB(void) {
     return rgb < 0 ? 0x1ED760 : rgb;
 }
 
-NSString *SGRAccentLabel(void) {
-    NSInteger rgb = chosen();
-    return rgb < 0 ? @"Spotify green" : [NSString stringWithFormat:@"#%06lX", (long)rgb];
-}
-
-#pragma mark - picker
-
-@interface SGRAccentPicker : NSObject <UIColorPickerViewControllerDelegate>
-@end
-
-@implementation SGRAccentPicker
-
-- (void)colorPickerViewControllerDidFinish:(UIColorPickerViewController *)picker {
-    CGFloat r = 0, g = 0, b = 0, a = 0;
-    [picker.selectedColor getRed:&r green:&g blue:&b alpha:&a];
-    uint32_t rgb = ((uint32_t)lround(MIN(1, MAX(0, r)) * 255) << 16)
-                 | ((uint32_t)lround(MIN(1, MAX(0, g)) * 255) << 8)
-                 | (uint32_t)lround(MIN(1, MAX(0, b)) * 255);
-    SGSetInt(SGRKeyAccent, rgb);
-}
-
-@end
-
-void SGRPickAccent(void) {
-    static SGRAccentPicker *delegate;
-    if (!delegate) delegate = [SGRAccentPicker new];
-    UIColorPickerViewController *picker = [UIColorPickerViewController new];
-    picker.supportsAlpha = NO;
-    picker.selectedColor = SGRAccentColor() ?: [UIColor colorWithRed:0x1E / 255.0 green:0xD7 / 255.0 blue:0x60 / 255.0 alpha:1];
-    picker.delegate = delegate;
-    SGPresentDark(picker);   // the mod's panes are dark whatever the phone is set to
-    [SGTopController() presentViewController:picker animated:YES completion:nil];
-}
-
 // A darker green than the token comes out as the accent darkened by the same amount, so the two
 // keep their relation.
 static BOOL swap(CGFloat *r, CGFloat *g, CGFloat *b) {

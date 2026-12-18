@@ -70,8 +70,7 @@ NSTimeInterval SGSingLoaderSeconds(void);
 SGSingFastState SGSingLoaderFastState(void);
 // Seconds since the Neural Engine copy began loading, while it loads.
 NSTimeInterval SGSingLoaderFastSeconds(void);
-// Loads started since launch, and loads not come back yet (abandoned ones with them), for the harness.
-unsigned SGSingLoaderAttempts(void);
+// Loads not come back yet (abandoned ones with them).
 unsigned SGSingLoaderOutstanding(void);
 
 // The deadlines (the Neural Engine copy's covers its first compile) and the minute kept, in seconds; changed only by the

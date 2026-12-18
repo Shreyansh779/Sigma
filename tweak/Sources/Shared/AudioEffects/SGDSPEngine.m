@@ -159,13 +159,6 @@ static void dropAll(SGDSPEngine *engine, double rate) {
     }
 }
 
-void SGDSPEngineFree(SGDSPEngine *engine) {
-    if (!engine) return;
-    dropAll(engine, engine->rate);
-    pthread_mutex_destroy(&engine->lock);
-    free(engine);
-}
-
 double SGDSPEngineSampleRate(const SGDSPEngine *engine) {
     return loadDouble(&engine->rateBits);
 }
