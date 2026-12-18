@@ -203,7 +203,3 @@ BOOL SGSingOSSupported(void);
 
 // Spotify's position before Sing's lead correction, for discontinuity observation. Off render.
 double SGSingSourcePosition(SPTPlayerState *state);
-#if SG_DRIVER
-// Whether the most recent stage call entered Sing's engine, rather than passing straight through.
-BOOL SGSingAnchorStageActive(void);
-#endif

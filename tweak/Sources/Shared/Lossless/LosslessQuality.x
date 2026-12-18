@@ -59,9 +59,7 @@ void SGLosslessLowerQuality(BOOL lower) {
 }
 
 %ctor {
-    #if !SG_DRIVER
     if (!SGHidden(SGKeyLossless) && ![NSUserDefaults.standardUserDefaults arrayForKey:SGKeyLosslessSavedQuality]) return;
-    #endif
     %init;
     SGRequireClasses(@[@"_TtC31Preferences_CorePreferencesImpl28SPTPreferencesImplementation"]);
 }

@@ -77,42 +77,9 @@
 #import "SGSingLoader.h"
 #import "SGSingSeparator.h"
 
-#if SG_DRIVER
-// Test builds only: a stand-in for the voice model that hands every window back as all vocals, as harness/sing's does,
-// with no model and no heat. The engine reads ahead and builds its lead as it would, and Spatial voice places the
-// whole song, so the clock, the lead and the placing can be checked on a phone too hot for the model.
-// pref --key spotifyglass.sing.devStandIn --value 1, then a relaunch.
-@interface SGSingWholeSeparator : SGSingSeparator
-@end
-
-@implementation SGSingWholeSeparator
-- (BOOL)separateLeft:(const float *)left right:(const float *)right vocalsLeft:(float *)vocalsLeft vocalsRight:(float *)vocalsRight error:(NSError **)error {
-    memcpy(vocalsLeft, left, kSGSingWindowFrames * sizeof(float));
-    memcpy(vocalsRight, right, kSGSingWindowFrames * sizeof(float));
-    return YES;
-}
-@end
-
-static SGSingSeparator *standIn(void) {
-    static SGSingSeparator *separator;
-    static BOOL on;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        on = SGFlag(@"spotifyglass.sing.devStandIn", NO);
-        if (on) separator = [[SGSingWholeSeparator alloc] initWithModel:nil];
-        if (on) SGLog(@"sing: STAND-IN: every window is all vocals, no model and no heat hold");
-    });
-    return separator;
-}
-#else
-static SGSingSeparator *standIn(void) {
-    return nil;
-}
-#endif
-
-// The separator the engine runs: the loader's, or a test build's stand-in.
+// The separator the engine runs: the loader's.
 static SGSingSeparator *separatorNow(void) {
-    return standIn() ?: SGSingLoaderSeparator();
+    return SGSingLoaderSeparator();
 }
 
 // The vocals' level until one is chosen: down to a guide.
@@ -136,11 +103,6 @@ static BOOL sg_outputReachable;             // Shared/Player watches the music's
 
 #pragma mark - the render thread
 
-#if SG_DRIVER
-static atomic_bool sg_anchorStageActive;
-BOOL SGSingAnchorStageActive(void) { return atomic_load(&sg_anchorStageActive); }
-#endif
-
 // Karaoke's render in the pipeline's source slot
 // (Shared/Player/PipelineSource), above the lossless swap. `pull` is the lossless-applied source pull, so a file
 // still swaps in under Karaoke, matching the legacy stage pulling through the source selector. Returns false to
@@ -158,9 +120,6 @@ static OSStatus pullForSing(void *context, UInt32 frames, float *left, float *ri
 
 static bool singRender(UInt32 frames, AudioBufferList *data, SGPipelineSourcePull pull, void *pullContext, OSStatus *status) {
     SGSingEngine *engine = atomic_load_explicit(&sg_engine, memory_order_acquire);
-    #if SG_DRIVER
-    atomic_store(&sg_anchorStageActive, false);
-    #endif
     if (!engine) return false;
     atomic_store_explicit(&sg_staged, true, memory_order_relaxed);
     atomic_store_explicit(&sg_rendered, true, memory_order_relaxed);
@@ -172,9 +131,6 @@ static bool singRender(UInt32 frames, AudioBufferList *data, SGPipelineSourcePul
         atomic_store_explicit(&sg_formatRefused, true, memory_order_relaxed);
         return false;
     }
-    #if SG_DRIVER
-    atomic_store(&sg_anchorStageActive, true);
-    #endif
     PipeChain chain = {pull, pullContext};
     *status = SGSingEngineRender(engine, frames, data->mBuffers[0].mData, data->mBuffers[1].mData, pullForSing, &chain);
     return true;
@@ -492,7 +448,7 @@ static CFAbsoluteTime sg_linesReadAt;
 static BOOL sg_resting;
 
 static BOOL restful(void) {
-    BOOL held = sg_hot && !SGHidden(SGKeySingIgnoreHeat) && !standIn();
+    BOOL held = sg_hot && !SGHidden(SGKeySingIgnoreHeat);
     return SGSingOn() && !SGSingMissing() && !held && !sg_stopped && !sg_refused && fabsf(SGSingLevel() - 1) <= 0.001f && !SGSingSpatial()
            && CFAbsoluteTimeGetCurrent() - sg_linesReadAt > kLinesGoneAfter;
 }
@@ -510,7 +466,7 @@ static void apply(void) {
         applySpatialSound(engine);
         atomic_store_explicit(&sg_engine, engine, memory_order_release);
     }
-    BOOL held = sg_hot && !SGHidden(SGKeySingIgnoreHeat) && !standIn();
+    BOOL held = sg_hot && !SGHidden(SGKeySingIgnoreHeat);
     // Off, the model is kept a minute for a quick off and on. Held for the heat, it is let go at once, which frees
     // its memory and stops its work; it loads again once the iPhone cools.
     // ponytail: a phone flickering about Serious loads and drops the model each time; add a cooling-off delay if logs show it.
@@ -528,7 +484,7 @@ static void apply(void) {
     else if (!on) SGSingLoaderRelease();
     else if (held) SGSingLoaderPurge(@"the iPhone is too hot (thermal state serious or above)");
     else if (rest) { if (toRest) SGSingLoaderRelease(); }
-    else if (sg_active && !standIn()) wantModel();
+    else if (sg_active) wantModel();
     if (!engine) return;
     SGSingEngineSetSeparator(engine, separatorNow());
     holdBudget(engine);

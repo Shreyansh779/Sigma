@@ -1,20 +1,14 @@
 // Application discontinuities invalidate the source selector's epoch, so a lossless anchor stops at once. Runs
-// with lossless on, and in driver (FLEX) builds, whose anchor log records these events.
+// with lossless on.
 #import "Core/SGCore.h"
 #import "SGLossless.h"
 #import <AVFoundation/AVFoundation.h>
-#import <mach/mach_time.h>
 #import "Shared/Player/PlayerState.h"
 #import "Shared/Player/SpeedPitch.h"
 #import "Shared/Sing/Sing.h"
-#import "SGAnchor.h"
 
 static void event(NSString *kind, NSString *evidence) {
     SGPlayerInvalidateSource();
-    uint64_t epoch = SGPlayerSourceEpoch(), host = mach_absolute_time();
-    dispatch_block_t log = ^{ SGAnchorLog(kind, evidence, epoch, host); };
-    if (NSThread.isMainThread) log();
-    else dispatch_async(dispatch_get_main_queue(), log);
 }
 
 @interface SGSourceEvents : NSObject <SGPlayerStateObserver>
@@ -77,9 +71,7 @@ static void event(NSString *kind, NSString *evidence) {
 %end
 
 %ctor {
-    #if !SG_DRIVER
     if (!SGHidden(SGKeyLossless)) return;
-    #endif
     %init;
     dispatch_async(dispatch_get_main_queue(), ^{
         static SGSourceEvents *observer;
