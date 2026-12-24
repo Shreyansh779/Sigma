@@ -36,6 +36,11 @@ typedef NS_ENUM(NSInteger, SGMotionShape) {
 void SGMotionAlbumCover(NSString *artist, NSString *album, SGMotionShape shape, CGFloat pixels,
                         void (^done)(NSURL *file));
 
+// For a song whose own release has no animated cover, a single most often: the cover of another release by the same
+// artist that holds the same recording (by its ISRC), as its HLS playlist and as a local file, or nil. Main queue.
+void SGMotionSongPlaylist(NSString *uri, NSString *artist, SGMotionShape shape, void (^done)(NSURL *playlist));
+void SGMotionSongCover(NSString *uri, NSString *artist, SGMotionShape shape, CGFloat pixels, void (^done)(NSURL *file));
+
 // The artist's logo from Apple Music, a transparent PNG `pixels` wide, or nil. Main queue.
 void SGMotionArtistLogo(NSString *artist, CGFloat pixels, void (^done)(UIImage *logo));
 
@@ -104,5 +109,6 @@ SGModRow *SGLockScreenArtworkNeedsRow(void);
 // Pure steps, for the harness.
 NSString *SGMotionNameKey(NSString *name);
 NSString *SGMotionSearchName(NSString *name);
+NSString *SGMotionSongVideoIn(NSArray *songs, NSString *artist, SGMotionShape shape);
 NSString *SGMotionStreamIn(NSString *master, CGFloat pixels);
 NSString *SGMotionWholeFileIn(NSString *media);

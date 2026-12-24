@@ -177,7 +177,7 @@ static void walkSources(NSArray<NSString *> *order, NSUInteger at, NSString *uri
         else SGMotionCanvasFromService(uri, fromCanvas);
         return;
     }
-    SGAppleArtworkFind(artist, album, aspect < 0.9, ^(SGCanvas *cover, NSString *note) {
+    SGAppleArtworkFind(uri, artist, album, aspect < 0.9, ^(SGCanvas *cover, NSString *note) {
         if (walk != sg_walk) return;
         SGLog(@"lock motion: Apple Music %@", cover ? @"has a cover" : note);
         if (cover.video) ready(cover.identifier, cover.address, aspect, walk, next);

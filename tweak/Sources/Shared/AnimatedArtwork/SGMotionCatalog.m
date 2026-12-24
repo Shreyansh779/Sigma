@@ -2,11 +2,13 @@
 // token Apple Music's web player carries, so the token is read out of the web player's script and
 // kept until it is about to expire. Answers are kept for the launch, and an album's for a week on disk.
 #import "Core/SGCore.h"
+#import "Shared/Haptics/Haptics.h"
 #import "AnimatedArtwork.h"
 
 static NSString *const kTokenKey = @"spotifyglass.motion.token";
 static NSString *const kBrowse = @"https://music.apple.com/us/browse";
 static NSString *const kSearch = @"https://amp-api.music.apple.com/v1/catalog/us/search";
+static NSString *const kSongs = @"https://amp-api.music.apple.com/v1/catalog/us/songs";
 static NSString *const kSafari = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15";
 // A token this close to its expiry is read again rather than used.
 static const NSTimeInterval kTokenMargin = 3600;
@@ -413,6 +415,74 @@ void SGMotionAlbumCover(NSString *artist, NSString *album, SGMotionShape shape, 
             }
             wholeFileOf(master, pixels, answer);
         });
+    });
+}
+
+#pragma mark - a song's other releases
+
+// Spotify's ISRC waits for its next request when none was seen yet; the song's walk does not wait longer than this.
+static const NSTimeInterval kISRCWait = 5;
+
+// The playlist of the cover in `songs`, the catalog's songs of one recording with each one's albums. Only an album by
+// the same artist counts: hits compilations carry the recording too, some with a moving cover of their own.
+NSString *SGMotionSongVideoIn(NSArray *songs, NSString *artist, SGMotionShape shape) {
+    NSString *artistKey = SGMotionNameKey(artist);
+    for (id song in songs) {
+        id albums = dig(song, @"relationships/albums/data");
+        if (![albums isKindOfClass:NSArray.class]) continue;
+        for (id album in albums) {
+            if (!sameArtist(artistKey, SGMotionNameKey(dig(album, @"attributes/artistName")))) continue;
+            NSString *video = videoOf(dig(album, @"attributes/editorialVideo"), shape);
+            if (video) return video;
+        }
+    }
+    return nil;
+}
+
+void SGMotionSongPlaylist(NSString *uri, NSString *artist, SGMotionShape shape, void (^done)(NSURL *playlist)) {
+    if (![uri hasPrefix:@"spotify:track:"] || !SGMotionNameKey(artist).length) {
+        done(nil);
+        return;
+    }
+    lookUp([NSString stringWithFormat:@"song\n%ld\n%@", (long)shape, uri], done, ^(void (^answer)(id, BOOL)) {
+        __block BOOL over = NO;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kISRCWait * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (over) return;
+            over = YES;
+            answer(nil, NO);
+        });
+        SGSpotifyISRC(uri, 1, ^(NSString *isrc) {
+            if (over) return;
+            over = YES;
+            if (!isrc) {
+                answer(nil, NO);
+                return;
+            }
+            // filter[isrc], extend[albums] and fields[...], the brackets escaped: iOS before 17 makes no URL of them bare.
+            NSString *address = [NSString stringWithFormat:@"%@?filter%%5Bisrc%%5D=%@&include=albums&extend%%5Balbums%%5D=editorialVideo"
+                                 "&fields%%5Bsongs%%5D=isrc&fields%%5Balbums%%5D=name,artistName,editorialVideo", kSongs, escaped(isrc)];
+            askCatalog(address, @"data", YES, ^(NSArray *found, BOOL answered) {
+                if (!answered) {
+                    answer(nil, NO);
+                    return;
+                }
+                NSString *video = SGMotionSongVideoIn(found, artist, shape);
+                SGLog(@"motion: %@ (%@) has %@ on another release", uri, isrc, video ? @"an animated cover" : @"no animated cover");
+                answer(video ? [NSURL URLWithString:video] : nil, YES);
+            });
+        });
+    });
+}
+
+void SGMotionSongCover(NSString *uri, NSString *artist, SGMotionShape shape, CGFloat pixels, void (^done)(NSURL *file)) {
+    SGMotionSongPlaylist(uri, artist, shape, ^(NSURL *playlist) {
+        if (!playlist) {
+            done(nil);
+            return;
+        }
+        // By the playlist: every song of the album shares it.
+        lookUp([@"file\n" stringByAppendingString:playlist.absoluteString], ^(NSURL *remote) { SGMotionFile(remote, done); },
+               ^(void (^answer)(id, BOOL)) { wholeFileOf(playlist, pixels, answer); });
     });
 }
 

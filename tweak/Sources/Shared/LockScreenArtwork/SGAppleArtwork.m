@@ -244,6 +244,14 @@ static void clipIn(NSURL *playlist, void (^done)(NSURL *file, NSString *note)) {
     });
 }
 
+static SGCanvas *canvasOf(NSURL *file) {
+    SGCanvas *canvas = [SGCanvas new];
+    canvas.identifier = [@"am-" stringByAppendingString:file.lastPathComponent.stringByDeletingPathExtension];
+    canvas.address = file.absoluteString;
+    canvas.video = YES;
+    return canvas;
+}
+
 static void search(NSString *token, NSString *artist, NSString *album, BOOL tall, NSString *known, BOOL mayRetry,
                    void (^done)(SGCanvas *canvas, NSString *note)) {
     if (!token) {
@@ -285,17 +293,14 @@ static void search(NSString *token, NSString *artist, NSString *album, BOOL tall
                 done(nil, note);
                 return;
             }
-            SGCanvas *canvas = [SGCanvas new];
-            canvas.identifier = [@"am-" stringByAppendingString:file.lastPathComponent.stringByDeletingPathExtension];
-            canvas.address = file.absoluteString;
-            canvas.video = YES;
+            SGCanvas *canvas = canvasOf(file);
             sg_known[known] = canvas;
             done(canvas, note);
         });
     });
 }
 
-void SGAppleArtworkFind(NSString *artist, NSString *album, BOOL tall, void (^done)(SGCanvas *canvas, NSString *note)) {
+static void findAlbum(NSString *artist, NSString *album, BOOL tall, void (^done)(SGCanvas *canvas, NSString *note)) {
     if (![artist isKindOfClass:NSString.class] || ![album isKindOfClass:NSString.class] || !artist.length || !album.length) {
         done(nil, @"no artist or album to look up");
         return;
@@ -324,6 +329,22 @@ void SGAppleArtworkFind(NSString *artist, NSString *album, BOOL tall, void (^don
             NSArray *waiting = sg_asking[known];
             [sg_asking removeObjectForKey:known];
             for (void (^waiter)(SGCanvas *, NSString *) in waiting) waiter(canvas, note);
+        });
+    });
+}
+
+void SGAppleArtworkFind(NSString *uri, NSString *artist, NSString *album, BOOL tall, void (^done)(SGCanvas *canvas, NSString *note)) {
+    findAlbum(artist, album, tall, ^(SGCanvas *cover, NSString *note) {
+        if (cover) {
+            done(cover, note);
+            return;
+        }
+        SGMotionSongPlaylist(uri, artist, tall ? SGMotionTall : SGMotionSquare, ^(NSURL *playlist) {
+            if (!playlist) {
+                done(nil, note);
+                return;
+            }
+            clipIn(playlist, ^(NSURL *file, NSString *clipNote) { done(file ? canvasOf(file) : nil, clipNote); });
         });
     });
 }

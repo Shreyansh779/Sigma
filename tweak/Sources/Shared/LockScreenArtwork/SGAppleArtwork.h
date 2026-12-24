@@ -5,9 +5,10 @@
 
 @class SGCanvas;
 
+// The album's cover, else that of another release by the artist that holds the track `uri`.
 // `done` runs on the main queue with the clip, or nil and why. `tall` wants the 3:4 cover and takes
 // the square one where there is none; otherwise only the square one.
-void SGAppleArtworkFind(NSString *artist, NSString *album, BOOL tall, void (^done)(SGCanvas *canvas, NSString *note));
+void SGAppleArtworkFind(NSString *uri, NSString *artist, NSString *album, BOOL tall, void (^done)(SGCanvas *canvas, NSString *note));
 
 // The steps with no network in them.
 NSString *SGAppleTokenIn(NSString *script);

@@ -16,7 +16,7 @@ static NSString *const kCanvas = @"canvas", *const kAppleMusic = @"applemusic";
 static NSArray<SGSource *> *allSources(void) {
     return @[
         [SGSource sourceWithKey:kCanvas name:@"Spotify Canvas" detail:@"The track's own looping video"],
-        [SGSource sourceWithKey:kAppleMusic name:@"Apple Music" detail:@"The album's animated cover"],
+        [SGSource sourceWithKey:kAppleMusic name:@"Apple Music" detail:@"The animated cover of an album with the song"],
     ];
 }
 
@@ -145,7 +145,10 @@ void SGMotionClipFor(NSString *uri, NSURL *canvas, NSString *artist, NSString *a
                 else next(nil);
             });
         } else {
-            SGMotionAlbumCover(artist, album, shape, pixels, next);
+            SGMotionAlbumCover(artist, album, shape, pixels, ^(NSURL *file) {
+                if (file) next(file);
+                else SGMotionSongCover(uri, artist, shape, pixels, next);
+            });
         }
     };
     ask = step;
@@ -155,7 +158,7 @@ void SGMotionClipFor(NSString *uri, NSURL *canvas, NSString *artist, NSString *a
 SGModRow *SGMotionSourcesRow(void) {
     SGModRow *row = SGPageRow(@"Artwork sources", ^UIViewController *{
         return SGSourcesPageMake(@"Artwork sources", @"Asked top to bottom until one has a clip for the track. Apple Music is "
-                                                     @"asked for the album by its name; it never sees your account.",
+                                                     @"asked for the album by its name, then for the song by its recording code; it never sees your account.",
                                  allSources(), ^NSArray<NSString *> * { return SGMotionSourceOrder(); },
                                  ^(NSArray<NSString *> *keys) { [NSUserDefaults.standardUserDefaults setObject:keys forKey:SGKeyMotionSources]; });
     });
