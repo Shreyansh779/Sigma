@@ -25,6 +25,8 @@ static const double kEarliestExit = 23;  // the ring holds no more than this and
 static const double kSpare = 1.5;        // seconds to make the mix in
 static const double kBoundaryOff = 2.5;  // read to this short of its end, a song has been played up to
 static const double kCrossfade = 12;     // Spotify's longest: the next in the queue may come this early
+static const double kSettle = 1.5;       // seconds after a seek until Spotify's clock is taken at its word
+static const double kLeastLeft = 6;      // of the song from the mix on: a plain blend and a second
 static const double kShortestSong = 60, kShortestNext = 45;
 
 typedef NS_ENUM(NSInteger, Stage) { StageIdle, StageReading, StageBuilding, StageArmed };
@@ -86,7 +88,9 @@ static void drop(void) {
 
 static void standDown(NSString *why) {
     if (sg_stage == StageIdle) return;
-    SGLog(@"automix: no mix: %@", why);
+    SGMixStatus status = SGMixRead();
+    SGLog(@"automix: no mix: %@ (%.1f s before the song's end, read to %.1f s past it)", why,
+          (sg_boundary - (double)status.heard) / SGMixRate, ((double)status.read - sg_boundary) / SGMixRate);
     sg_last = [@"None: " stringByAppendingString:why];
     SGMixStandDown();
     sg_stage = StageIdle;
@@ -202,7 +206,8 @@ static void takeReport(SPTPlayerState *state) {
 
 static void plan(SPTPlayerState *state, SGMixStatus status) {
     double heard = (double)status.heard, end = sg_start + state.duration * SGMixRate;
-    if (!sg_known || end - heard > 90 * SGMixRate || songsRefuse(state) || soundRefuses()) return;
+    if (!sg_known || end - heard > 90 * SGMixRate || CFAbsoluteTimeGetCurrent() - SGAutoMixFlushedAt() < kSettle) return;
+    if (songsRefuse(state) || soundRefuses()) return;
     NSString *next = SGURIString(nextTrack(state).URI);
     SGMixAnalysisRequest(sg_track);
     SGMixAnalysisRequest(next);
@@ -212,7 +217,10 @@ static void plan(SPTPlayerState *state, SGMixStatus status) {
     if (ending.windsDown > 0) exit = fmin(exit, ending.windsDown);
     exit = sg_start + fmax(exit, state.duration - kEarliestExit + entry) * SGMixRate;
     double nextRead = (kNextRead + entry / 5) * SGMixRate;
-    if (heard < exit - kEndRead * SGMixRate || heard > exit - nextRead) return;
+    if (heard < exit - kEndRead * SGMixRate) return;
+    // Come upon late, by a seek near the end: a later, shorter mix.
+    exit = fmax(exit, heard + nextRead);
+    if (end - exit < kLeastLeft * SGMixRate) return;
     sg_from = sg_track;
     sg_fromStart = sg_start;
     sg_next = next;
@@ -321,7 +329,7 @@ static void tick(void) {
                 if (!why && ![SGURIString(nextTrack(state).URI) isEqualToString:sg_next]) why = @"the queue changed";
                 if (why) { standDown(why); break; }
             }
-            if (heard > sg_boundary - 3.5 * SGMixRate) standDown(@"the next song did not come in time");
+            if (heard > sg_boundary - 3.5 * SGMixRate) standDown(read < sg_boundary ? @"Spotify had not loaded enough ahead" : @"the next song did not come in time");
             // All of it, or enough when the mix is due.
             else if (sg_crossed && (read >= sg_readTo - 0.1 * SGMixRate || (heard > sg_exit - 2.5 * SGMixRate && read > sg_boundary + sg_entry + 6 * SGMixRate)))
                 build(status);
