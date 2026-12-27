@@ -36,6 +36,10 @@ SGMixStatus SGMixRead(void);
 double SGMixLeadAt(double at);
 // The stream frame pulled next at `at`.
 double SGMixReadAt(double at);
+// The stream frame heard at `at`, `at` moved up to the oldest the engine remembers. `jumped` is what the mixes so far
+// have jumped over, from SGMixJumped: as it was before a mix, the last song runs on as if there were none.
+double SGMixHeardAt(double *at, double jumped);
+double SGMixJumped(void);
 
 // The ring, for SGMixBuild: frame i is at i & (SGMixRing - 1).
 const float *SGMixRingLeft(void), *SGMixRingRight(void);

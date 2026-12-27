@@ -18,8 +18,8 @@ UIViewController *SGAutoMixSettingsPage(void) {
             [NSUserDefaults.standardUserDefaults setDouble:value forKey:SGKeyAutoMixSeconds];
         }, ^NSString *(double value) { return [NSString stringWithFormat:@"%.0f s", value]; })]),
         SGNotedSection(nil, @[SGStatRow(@"Last mix", ^NSString *{ return SGAutoMixLast() ?: @"None yet"; })],
-            @"Turn Spotify's own Crossfade and Automix off, or the two fade twice. Spotify shows the next song a few seconds before the "
-            @"mix starts. Nothing is mixed with Karaoke on, at a speed other than 1x, on repeat one, with a sleep timer ending at the "
+            @"Turn Spotify's own Crossfade and Automix off, or the two fade twice. Spotify shows the next song some seconds before "
+            @"or after the mix. Nothing is mixed with Karaoke on, at a speed other than 1x, on repeat one, with a sleep timer ending at the "
             @"song or album, on another device, or between songs of an album played in order."),
     ] footer:nil];
 }

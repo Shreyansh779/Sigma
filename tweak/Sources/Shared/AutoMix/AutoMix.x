@@ -1,10 +1,12 @@
 // When to mix (AutoMix.h). A quarter-second timer watches the song playing. Some seconds before it winds down the rest
-// of it is read ahead, then the start of the next song, whose first frame Spotify's own report of the new track
-// places; the mix is made off the main thread and armed. Everything is measured in the engine's stream of frames, so
-// Spotify's clock is read only where a song starts.
+// of it is read ahead, then the start of the next song, which begins where the last one's length is up; the mix is made
+// off the main thread and armed. Everything is measured in the engine's stream of frames. Spotify's clock is read only
+// for a song reached with nothing held; from the first one read ahead into, the stream itself says where each starts
+// (sg_exact), as Spotify's reports then come at any time, until a seek, a skip or a pick.
 //
-// Threading: main thread, but for the render and Spotify's commands.
+// Threading: main thread, but for the render, Spotify's commands and SGAutoMixLeadOf.
 #import <AudioToolbox/AudioToolbox.h>
+#import <os/lock.h>
 #import <stdatomic.h>
 #import "Core/SGCore.h"
 #import "Shared/Player/PipelineSource.h"
@@ -18,12 +20,12 @@
 #import "SGMixEngine.h"
 
 static const double kEndRead = 14;       // seconds before the mix the song's own end is read ahead
-static const double kNextRead = 5;       // and the next song's start, as late as may be: Spotify names it then
+static const double kNextRead = 5;       // and the next song's start, as late as may be: Spotify may name it then
 static const double kNextSeconds = 14;   // of the next song, enough to hear its beat
 static const double kShyOfEnd = 1.5;     // the first of the two stops this short of the change
 static const double kEarliestExit = 23;  // the ring holds no more than this and the rest
 static const double kSpare = 1.5;        // seconds to make the mix in
-static const double kBoundaryOff = 2.5;  // read to this short of its end, a song has been played up to
+static const double kBoundaryOff = 2.5;  // a song this much earlier than the last one's end overlaps it
 static const double kCrossfade = 12;     // Spotify's longest: the next in the queue may come this early
 static const double kSettle = 1.5;       // seconds after a seek until Spotify's clock is taken at its word
 static const double kLeastLeft = 6;      // of the song from the mix on: a plain blend and a second
@@ -36,9 +38,45 @@ static _Atomic double sg_flushedAt;
 static NSString *sg_last;
 
 BOOL SGAutoMixRuns(void) { return atomic_load(&sg_runs); }
-double SGAutoMixLeadAt(CFAbsoluteTime at) { return atomic_load(&sg_runs) ? SGMixLeadAt(at) : 0; }
 CFAbsoluteTime SGAutoMixFlushedAt(void) { return atomic_load(&sg_flushedAt); }
 NSString *SGAutoMixLast(void) { return sg_last; }
+
+#pragma mark - the clock
+
+// The song a mix ends and the one it starts, by where they start in the stream.
+static os_unfair_lock sg_placesLock = OS_UNFAIR_LOCK_INIT;
+static NSString *sg_places[2];
+static double sg_placeStart[2];
+static double sg_placeJumped;   // for the first, so its clock runs on through the mix; the second's is as it stands
+
+static void placeSongs(NSString *ending, double endingStart, NSString *starting, double startingStart) {
+    double jumped = SGMixJumped();
+    os_unfair_lock_lock(&sg_placesLock);
+    sg_places[0] = ending, sg_placeStart[0] = endingStart, sg_placeJumped = jumped;
+    sg_places[1] = starting, sg_placeStart[1] = startingStart;
+    os_unfair_lock_unlock(&sg_placesLock);
+}
+
+static void placeNext(double start) {
+    os_unfair_lock_lock(&sg_placesLock);
+    sg_placeStart[1] = start;
+    os_unfair_lock_unlock(&sg_placesLock);
+}
+
+double SGAutoMixLeadOf(NSString *track, double position, CFAbsoluteTime at, BOOL runs) {
+    if (!atomic_load(&sg_runs)) return 0;
+    double start = 0, jumped = 0;
+    int found = -1;
+    os_unfair_lock_lock(&sg_placesLock);
+    for (int i = 1; i >= 0 && track; i--) {
+        if (found >= 0 || ![sg_places[i] isEqualToString:track]) continue;
+        found = i, start = sg_placeStart[i], jumped = sg_placeJumped;
+    }
+    os_unfair_lock_unlock(&sg_placesLock);
+    if (found < 0) return SGMixLeadAt(at);
+    double known = at, heard = SGMixHeardAt(&known, found ? SGMixJumped() : jumped);
+    return position + (runs ? known - at : 0) - (heard - start) / SGMixRate;
+}
 
 #pragma mark - the render
 
@@ -72,7 +110,10 @@ static NSString *sg_track, *sg_next;
 static BOOL sg_known;            // sg_start is
 static double sg_start;          // the stream frame the song Spotify reports starts at
 static double sg_boundary;       // the next song's, predicted until Spotify reports it
-static BOOL sg_crossed;          // it has
+static BOOL sg_crossed;          // reading is past it
+static NSString *sg_due;         // the next song, read into before Spotify has named it
+static BOOL sg_exact;            // sg_start is the stream's, better than what Spotify's clock says
+static double sg_lag = NAN;      // seconds that clock is behind what is heard then
 static double sg_exit, sg_entry, sg_readTo;   // stream frames, but for the entry: frames into the next song
 static NSString *sg_upNext;      // what follows the song Spotify reports, as last seen
 static double sg_end;            // and the stream frame that song ends at
@@ -82,6 +123,7 @@ static double sg_fromStart;      // and where it started
 // What is held is of a song Spotify is leaving.
 static void drop(void) {
     if (!atomic_load(&sg_runs)) return;
+    placeSongs(nil, 0, nil, 0);
     atomic_store(&sg_flushedAt, CFAbsoluteTimeGetCurrent());
     SGMixFlush();
 }
@@ -147,6 +189,29 @@ static double startOf(SPTPlayerState *state) {
     return SGMixReadAt(at) - position * SGMixRate;
 }
 
+static void forget(void) {
+    sg_exact = NO;
+    sg_due = nil;
+    sg_lag = NAN;
+    placeSongs(nil, 0, nil, 0);
+}
+
+// Spotify's clock stays as far off what is heard as it was, or it has jumped where nothing here saw it asked to: a
+// seek from another device, say.
+static void watchLag(SPTPlayerState *state, SGMixStatus status) {
+    if (sg_due || sg_stage != StageIdle || status.mixing || state.isPaused || CFAbsoluteTimeGetCurrent() - status.renderedAt > 0.5) return;
+    double lag = ((double)status.heard - sg_start) / SGMixRate - SGSingSourcePosition(state);
+    if (isnan(sg_lag)) {
+        sg_lag = lag;
+        SGLog(@"automix: Spotify's clock is %.2f s behind what is heard", lag);
+    } else if (fabs(lag - sg_lag) > 1.5) {
+        SGLog(@"automix: Spotify's clock jumped: %.2f s behind what is heard, from %.2f s", lag, sg_lag);
+        if (status.read != status.heard) drop();
+        forget();
+        sg_known = NO;
+    }
+}
+
 static void takeReport(SPTPlayerState *state) {
     SGMixStatus status = SGMixRead();
     if (status.generation != sg_generation) {   // a seek or a skip: nothing planned stands
@@ -154,6 +219,7 @@ static void takeReport(SPTPlayerState *state) {
         SGMixStandDown();   // what was asked for as it came
         sg_stage = StageIdle;
         sg_known = NO;
+        forget();
     }
     NSString *track = SGURIString(state.track.URI);
     if (!track || state.isLoading || !(SGSingSourcePosition(state) >= 0) || !status.renderedAt) return;
@@ -164,24 +230,28 @@ static void takeReport(SPTPlayerState *state) {
     if (![track isEqualToString:sg_track]) {
         // Made somewhere in the burst of one render, so its middle is taken.
         double start = startOf(state) - (status.read != status.heard ? status.burst / 2.0 : 0);
-        // A report half a second late is 3 s of the stream while reading runs at 6x, so where it seems to start says
-        // little: a song read to its end has been played up to, whatever comes next.
+        // Where it seems to start says little while reading runs ahead (AutoMix.h), so the song is taken by its name.
         double off = (start - sg_end) / SGMixRate;
-        BOOL readOut = sg_known && (double)status.read >= sg_end - kBoundaryOff * SGMixRate;
-        // The song waited for is taken by its name, as Retrine does: a skip to it has dropped the plan already.
+        BOOL held = status.read != status.heard, due = [track isEqualToString:sg_due];
         BOOL awaited = sg_stage == StageReading && !sg_crossed && [track isEqualToString:sg_next];
-        BOOL reached = awaited || readOut || ([track isEqualToString:sg_upNext] && fabs(off) < kCrossfade);
-        if (sg_stage != StageIdle || (sg_known && status.read != status.heard))
+        BOOL reached = due || awaited || (sg_known && !sg_due && [track isEqualToString:sg_upNext] && off > -kCrossfade && (off < kCrossfade || sg_exact || held));
+        if (sg_stage != StageIdle || sg_exact || sg_due || (sg_known && held))
             SGLog(@"automix: new track %.2f s off the last one's end, %.1f s ahead of what plays: %@", off,
-                  ((double)status.read - (double)status.heard) / SGMixRate, reached ? @"played up to" : @"picked");
-        if (awaited) {
-            if (off < -kBoundaryOff) standDown(@"the next song came early, is Spotify's Crossfade on?");
-            else {
-                sg_crossed = YES;
-                start = fmin(start, sg_boundary);   // late is the report, not the song
-                sg_boundary = start;
-            }
-        } else if (sg_stage != StageIdle && !status.mixing) standDown(reached ? @"another song came next" : @"another song was played");
+                  ((double)status.read - (double)status.heard) / SGMixRate, due ? @"read into before" : reached ? @"played up to" : @"picked");
+        if (awaited && off < -kBoundaryOff) standDown(@"the next song came early, is Spotify's Crossfade on?");
+        else if (awaited) sg_crossed = YES;
+        else if (!due && sg_stage != StageIdle && !status.mixing) standDown(@"another song was played");
+        if (due) start = sg_boundary;
+        else if (reached && (held || sg_exact)) {
+            start = fmin(start, sg_end);   // late is the report, not the song
+            if (awaited) sg_boundary = start;
+        }
+        sg_exact = reached && (due || held || sg_exact);
+        sg_due = nil;
+        sg_lag = NAN;
+        if (!sg_exact) forget();
+        else if (due || awaited) placeNext(start);
+        else placeSongs(nil, 0, track, start);
         if (!reached && sg_known && status.read != status.heard) {
             // Picked, not played up to: the song before it is not heard out.
             drop();
@@ -194,6 +264,8 @@ static void takeReport(SPTPlayerState *state) {
         sg_known = YES;
         return;
     }
+    if (sg_exact) watchLag(state, status);
+    if (sg_exact || sg_due) return;
     // With nothing held Spotify's clock is the stream's; ahead of it, the start found before stands.
     if ((sg_known && status.read != status.heard) || state.isPaused) return;
     double start = startOf(state);
@@ -228,6 +300,7 @@ static void plan(SPTPlayerState *state, SGMixStatus status) {
     sg_entry = entry * SGMixRate;
     sg_boundary = end;
     sg_crossed = NO;
+    placeSongs(sg_track, sg_start, next, end);
     sg_readTo = end + sg_entry + fmax(kNextSeconds, seconds + 4) * SGMixRate;
     SGMixReadAhead(0, status.heard, (uint64_t)(end - kShyOfEnd * SGMixRate));
     SGMixReadAhead(1, (uint64_t)(exit - nextRead), (uint64_t)sg_readTo);
@@ -262,6 +335,10 @@ static void build(SGMixStatus status) {
             if (!built) { standDown(@"there was no room for one"); return; }
             if (!SGMixArm(made.out, made.in, made.frames, generation)) { standDown(@"it was made too late"); return; }
             sg_stage = StageArmed;
+            // Heard in the sound, the start is nearer than the last song's length put it.
+            sg_boundary = (double)made.boundary;
+            placeNext(sg_boundary);
+            if (!sg_due && [sg_track isEqualToString:sg_next]) sg_start = sg_boundary;
             double seconds = made.frames / (double)SGMixRate;
             sg_last = made.matched ? [NSString stringWithFormat:@"%.0f s on the beat, %.0f to %.0f BPM", seconds, made.tempoOut, made.tempoIn]
                                    : [NSString stringWithFormat:@"%.0f s, plain", seconds];
@@ -306,7 +383,10 @@ static void tick(void) {
     if (!state.isPlaying || state.isPaused || CFAbsoluteTimeGetCurrent() - status.renderedAt > 1) {
         // Gone to another device: what is held would play first when it comes back.
         BOOL away = state.isPlaying && !state.isPaused && !state.isLoading && CFAbsoluteTimeGetCurrent() - status.renderedAt > 3;
-        if (away && status.read != status.heard) drop();
+        if (away && (status.read != status.heard || sg_exact || sg_due)) {
+            drop();
+            forget();
+        }
         return;
     }
     takeReport(state);
@@ -320,7 +400,7 @@ static void tick(void) {
     if (sg_stage != StageIdle && refused && !status.mixing) { standDown(refused); return; }
     switch (sg_stage) {
         case StageIdle:
-            if ([SGURIString(state.track.URI) isEqualToString:sg_track]) plan(state, status);
+            if (!sg_due && [SGURIString(state.track.URI) isEqualToString:sg_track]) plan(state, status);
             break;
         case StageReading:
             // A new track still loading is not taken yet, and its queue is not this song's.
@@ -328,6 +408,12 @@ static void tick(void) {
                 NSString *why = songsRefuse(state);
                 if (!why && ![SGURIString(nextTrack(state).URI) isEqualToString:sg_next]) why = @"the queue changed";
                 if (why) { standDown(why); break; }
+            }
+            if (!sg_crossed && read > sg_boundary + 0.5 * SGMixRate) {
+                sg_crossed = YES;
+                sg_due = sg_next;
+                SGPlayerInvalidateSource();   // a lossless file is the last song's
+                SGLog(@"automix: read into the next song, %.1f s ahead of what plays", (read - heard) / SGMixRate);
             }
             if (heard > sg_boundary - 3.5 * SGMixRate) standDown(read < sg_boundary ? @"Spotify had not loaded enough ahead" : @"the next song did not come in time");
             // All of it, or enough when the mix is due.

@@ -23,11 +23,12 @@ typedef struct {
 
 typedef struct {
     uint64_t out, in;            // the stream frames the mix starts at, in the last song and in the next
+    uint64_t boundary;           // where the next song starts, as heard in the sound
     uint32_t frames;
     bool matched;                // on the beat, or a plain blend
     double tempoOut, tempoIn;    // as heard in the sound, 0 where no beat was
     double speed;                // the last song's, over the mix
 } SGMixMade;
 
-// Writes the mix to `left` and `right` (SGMixLongest frames each). NO when there is no room for one.
+// Writes the mix to `left` and `right` (SGMixLongest frames each). NO when there is no room for one, or the next song is silent.
 bool SGMixBuild(const SGMixAsk *ask, float *left, float *right, SGMixMade *made);

@@ -816,9 +816,10 @@ double SGSingLeadOf(SPTPlayerState *state) {
     if ((!engine && !SGAutoMixRuns()) || !state) return 0;
     NSDate *at = [state respondsToSelector:@selector(timestamp)] ? state.timestamp : nil;
     double asOf = rawAsOf(state);
-    if (![at isKindOfClass:NSDate.class] || asOf < 0) return (engine ? SGSingEngineLead(engine) : 0) + SGAutoMixLeadAt(CFAbsoluteTimeGetCurrent());
+    if (![at isKindOfClass:NSDate.class] || asOf < 0) return (engine ? SGSingEngineLead(engine) : 0) + SGAutoMixLeadOf(SGURIString(state.track.URI), rawPosition(state), CFAbsoluteTimeGetCurrent(), !state.isPaused);
     CFAbsoluteTime start = lineStart(state, at.timeIntervalSinceReferenceDate, asOf);
-    return (engine ? SGSingEngineLeadAt(engine, start) : 0) + SGAutoMixLeadAt(start);
+    double speed = [state respondsToSelector:@selector(playbackSpeed)] && state.playbackSpeed > 0 ? state.playbackSpeed : 1;
+    return (engine ? SGSingEngineLeadAt(engine, start) : 0) + SGAutoMixLeadOf(SGURIString(state.track.URI), state.isPaused ? asOf : asOf - (at.timeIntervalSinceReferenceDate - start) * speed, start, !state.isPaused);
 }
 
 // The last absolute seek's target and the frames pulled when it was asked: from then to the next track, what is heard

@@ -81,6 +81,7 @@ static void transition(const char *name, Case c, bool expectMatched) {
     song(b, 60, c.tempoB, c.firstB, 247, c.drumsB, c.messy);
     length = b + 60 * SGMixRate;
     uint64_t start = heardCount;
+    double jumped = SGMixJumped();
     uint64_t exit = b - 12 * SGMixRate;
     SGMixReadAhead(0, exit - 14 * SGMixRate, b - 3 * SGMixRate / 2);
     SGMixReadAhead(1, exit - 7 * SGMixRate, b + 14 * SGMixRate);
@@ -113,6 +114,11 @@ static void transition(const char *name, Case c, bool expectMatched) {
     CHECK(SGMixArm(made.out, made.in, made.frames, s.generation), "armed");
     uint64_t mixStart = start + (made.out - a);
     while (heardCount < mixStart + made.frames + 40 * SGMixRate) render(1024);
+    // Where each song is by the stream, whatever Spotify's clock says of it.
+    double at = now, place = SGMixHeardAt(&at, SGMixJumped()) - (double)b, real = (double)made.in - (double)b + (double)(heardCount - mixStart);
+    CHECK(fabs(place - real) < 1, "the next song's place is known (%.2f s in)", place / SGMixRate);
+    at = now;
+    CHECK(fabs(SGMixHeardAt(&at, jumped) - (double)a - (double)(heardCount - start)) < 1, "and the last one's, as if there were no mix");
     CHECK(!memcmp(heard + start, stream + a, (mixStart - start) * sizeof(float)), "the last song whole up to the mix");
     CHECK(!memcmp(heard + mixStart, SGMixBufferLeft(), made.frames * sizeof(float)), "the mix itself");
     uint64_t after = mixStart + made.frames;
@@ -166,6 +172,20 @@ int main(void) {
     transition("too far apart", far, false);
     Case none = {120, 120, 70, 0.3, 0, false, false, false};
     transition("no beat to follow", none, false);
+
+    // Nothing but silence after the last song: no mix is made into it.
+    uint64_t silent = handed;
+    song(silent, 40, 120, 0, 220, true, false);
+    memset(stream + silent + 40 * SGMixRate, 0, 20 * SGMixRate * sizeof(float));
+    length = silent + 60 * SGMixRate;
+    SGMixReadAhead(0, handed, silent + 40 * SGMixRate);
+    while (SGMixRead().heard < silent + 20 * SGMixRate) render(1024);
+    SGMixReadAhead(0, SGMixRead().heard, silent + 54 * SGMixRate);
+    while (SGMixRead().read < silent + 54 * SGMixRate) render(1024);
+    SGMixAsk ask = {.left = SGMixRingLeft(), .right = SGMixRingRight(), .earliest = SGMixRead().heard + SGMixRate, .exit = silent + 31 * SGMixRate,
+                    .boundary = silent + 40 * SGMixRate, .end = SGMixRead().read, .seconds = 8};
+    SGMixMade made;
+    CHECK(!SGMixBuild(&ask, SGMixBufferLeft(), SGMixBufferRight(), &made), "no mix into silence");
     printf("%s\n", failures ? "FAILED" : "all passed");
     return failures != 0;
 }

@@ -249,8 +249,10 @@ bool SGMixBuild(const SGMixAsk *a, float *left, float *right, SGMixMade *made) {
     *made = (SGMixMade){.speed = 1};
     if (a->boundary < a->earliest + 2 * SGMixRate || a->end < a->boundary + 2 * SGMixRate || a->end - a->earliest > SGMixRing) return false;
     uint64_t boundary = quietest(a), entry = boundary + a->entry;
+    made->boundary = boundary;
     if (a->end < entry + 2 * SGMixRate) return false;
     uint64_t lastOut = lastSound(a, a->earliest, boundary), firstIn = firstSound(a, entry, a->end);
+    if (firstIn + 2 * SGMixRate > a->end || loudness(a, firstIn) < 1e-5) return false;
 
     Beats out = findBeats(a, a->earliest, lastOut, a->tempoOut), in = findBeats(a, firstIn, a->end, a->tempoIn);
     // Spotify's tempo can be wrong for a song: then the sound alone says.

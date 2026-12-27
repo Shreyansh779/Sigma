@@ -140,8 +140,9 @@ Shared:
                   is made whole off the main thread (SGMixBuild.m, plain C): both beats found in the sound, with
                   Spotify's analysis narrowing the tempo and naming the bars where it answers, the ending song
                   stretched to the next one's tempo when they are within 8%, bars lined up, the bass swapped halfway;
-                  else a plain blend of up to 5 s. Spotify reports the next song as its first frame is read, so its title
-                  comes some 5 s before the mix; the clock has the lead taken off in SGSingLeadOf. harness/automix/check.sh
+                  else a plain blend of up to 5 s. Spotify names the next song at any time from
+                  its first frame being read to the last song's length being up, so nothing waits for it: the stream says
+                  where songs start, and SGAutoMixLeadOf (in SGSingLeadOf) puts the clock on what is heard. harness/automix/check.sh
                   runs the engine and the mixer on made-up songs with any C compiler. AutoMixLabel.x says "Mixing" between
                   the player's times while two songs sound together. "automix:" in the log.
     Sing/         Karaoke (Sing in the code and its keys), a song's vocals turned down while it plays (Sing.h lists

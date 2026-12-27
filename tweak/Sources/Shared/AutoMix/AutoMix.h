@@ -10,8 +10,9 @@
 //     AutoMixSettings.m   the page
 //
 // Reading ahead past a song's end, not skipping, is what gets the next song's start: Spotify goes from one to the next
-// itself, and with anything missing the sound held simply plays on. What it costs: Spotify names the next song some
-// seconds before the mix starts. Its clock has the lead taken off as Karaoke's has (SGSingLeadOf).
+// itself, and with anything missing the sound held simply plays on. Spotify names the next song when it likes, seen on
+// 9.2.6 both 1.3 s after its first frame was read and 18 s after, once the last song's own length was up. So nothing
+// waits for the name: the stream says where each song starts, and the clock shown is taken from it (SGAutoMixLeadOf).
 //
 // Nothing is mixed with Karaoke on, at another speed than 1x, on repeat one, with a sleep timer ending at the song or
 // the album, between songs of an album played in order, or into anything but a song.
@@ -30,8 +31,9 @@ NSString *SGAutoMixLast(void);
 BOOL SGAutoMixMixing(void);
 extern NSString *const SGAutoMixMixingNotification;
 
-// For SGSingLeadOf, from any thread: whether it was switched on this launch, the seconds held ahead for a line of
-// Spotify's clock that began at `at`, and when the last seek or skip dropped them.
+// For SGSingLeadOf, from any thread: whether it was switched on this launch, the seconds Spotify's
+// clock is ahead of what is heard, less than 0 where it is behind, and when the last seek or skip dropped them.
 BOOL SGAutoMixRuns(void);
-double SGAutoMixLeadAt(CFAbsoluteTime at);
+// For a state of `track` at `position` at that time; `runs` while it is not paused.
+double SGAutoMixLeadOf(NSString *track, double position, CFAbsoluteTime at, BOOL runs);
 CFAbsoluteTime SGAutoMixFlushedAt(void);

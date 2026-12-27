@@ -237,6 +237,19 @@ double SGMixReadAt(double at) {
     return pastAt(at, &read, &total) ? read : 0;
 }
 
+double SGMixJumped(void) {
+    return (double)(int64_t)(SGMixRead().heard - atomic_load(&played));
+}
+
+double SGMixHeardAt(double *at, double jumped) {
+    uint32_t count = atomic_load(&historyCount), kept = count < kHistory / 2 ? count : kHistory / 2;
+    if (!count) return jumped;
+    double oldest = atomic_load(&history[(count - kept) % kHistory].at), read, total;
+    if (*at < oldest) *at = oldest;
+    pastAt(*at, &read, &total);
+    return total + jumped;
+}
+
 const float *SGMixRingLeft(void) { return ringLeft; }
 const float *SGMixRingRight(void) { return ringRight; }
 float *SGMixBufferLeft(void) { return mixLeft; }
