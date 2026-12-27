@@ -197,8 +197,10 @@ static void forget(void) {
 }
 
 // Spotify's clock stays as far off what is heard as it was, or it has jumped where nothing here saw it asked to: a
-// seek from another device, say.
+// seek from another device, say. A pause moves it too (it comes back at the sound handed over since the song was named)
+// with nothing jumped in the sound, so after one it is measured anew.
 static void watchLag(SPTPlayerState *state, SGMixStatus status) {
+    if (state.isPaused) sg_lag = NAN;
     if (sg_due || sg_stage != StageIdle || status.mixing || state.isPaused || CFAbsoluteTimeGetCurrent() - status.renderedAt > 0.5) return;
     double lag = ((double)status.heard - sg_start) / SGMixRate - SGSingSourcePosition(state);
     if (isnan(sg_lag)) {
@@ -319,6 +321,7 @@ static void build(SGMixStatus status) {
     SGMixAsk ask = {
         .left = SGMixRingLeft(), .right = SGMixRingRight(),
         .earliest = status.heard + (uint64_t)(kSpare * SGMixRate), .exit = (uint64_t)sg_exit,
+        .windsDown = ending.windsDown > 0 ? (uint64_t)fmax(sg_exit, sg_fromStart + ending.windsDown * SGMixRate) : 0,
         .boundary = (uint64_t)sg_boundary, .end = status.read, .entry = (uint32_t)sg_entry, .seconds = SGAutoMixSeconds(),
         .tempoOut = ending.tempo, .tempoIn = starting.tempo,
         .barOut = barFrame(ending, sg_fromStart, sg_exit), .barIn = barFrame(starting, sg_boundary, sg_boundary + sg_entry),
@@ -382,6 +385,7 @@ static void tick(void) {
     setMixing(status.mixing && sg_stage == StageArmed);
     if (!state.isPlaying || state.isPaused || CFAbsoluteTimeGetCurrent() - status.renderedAt > 1) {
         // Gone to another device: what is held would play first when it comes back.
+        if (state.isPaused) sg_lag = NAN;
         BOOL away = state.isPlaying && !state.isPaused && !state.isLoading && CFAbsoluteTimeGetCurrent() - status.renderedAt > 3;
         if (away && (status.read != status.heard || sg_exact || sg_due)) {
             drop();

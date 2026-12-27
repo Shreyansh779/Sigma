@@ -100,6 +100,7 @@ static void transition(const char *name, Case c, bool expectMatched) {
     CHECK(built, "a mix of %.1f s, %s, %.2f into %.2f BPM, speed %.4f, from %.1f s before the end", made.frames / (double)SGMixRate,
           made.matched ? "matched" : "plain", made.tempoOut, made.tempoIn, made.speed, ((double)b - made.out) / SGMixRate);
     CHECK(made.matched == expectMatched, "matched as expected");
+    if (!made.matched) CHECK(fabs((double)made.out + made.frames - (double)b) < 5000 + 0.3 * SGMixRate, "a plain blend ends with the last song, as near as it is known");
     if (made.matched) {
         double beatA = 60 / c.tempoA * SGMixRate, beatB = 60 / c.tempoB * SGMixRate;
         double offA = remainder((double)made.out - a - c.firstA * SGMixRate, 4 * beatA) / SGMixRate * 1000;

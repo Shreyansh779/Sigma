@@ -298,7 +298,8 @@ bool SGMixBuild(const SGMixAsk *a, float *left, float *right, SGMixMade *made) {
         if (seconds < kShortest) return false;
         made->frames = (uint32_t)(seconds * SGMixRate);
         uint64_t latest = lastOut - made->frames;
-        made->out = a->exit < latest ? a->exit : latest;
+        // Shorter than asked for, so later: no more of the song is given up than the blend needs.
+        made->out = a->windsDown && a->windsDown < latest ? a->windsDown : latest;
         if (made->out < a->earliest) made->out = a->earliest;
         made->in = firstIn;
     }

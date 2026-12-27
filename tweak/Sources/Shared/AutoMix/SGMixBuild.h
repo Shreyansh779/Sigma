@@ -11,7 +11,8 @@
 typedef struct {
     const float *left, *right;   // SGMixEngine's ring
     uint64_t earliest;           // the mix may not start before this stream frame
-    uint64_t exit;               // where it would best start
+    uint64_t exit;               // where one of the length asked for would best start
+    uint64_t windsDown;          // where the last song has said what it had to, 0 where that is its end
     uint64_t boundary;           // where the next song starts, give or take 0.3 s
     uint64_t end;                // what has been read
     uint32_t entry;              // frames of the next song's opening to leave out
