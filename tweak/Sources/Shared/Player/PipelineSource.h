@@ -19,6 +19,12 @@ typedef bool (*SGPipelineSingRenderer)(UInt32 frames, AudioBufferList *data, SGP
                                        void *pullContext, OSStatus *status);
 void SGPipelineSetSingRenderer(SGPipelineSingRenderer renderer);
 
+// AutoMix's render (Shared/AutoMix): between the lossless path and Karaoke, it is handed the lossless pull and answers
+// as one. NULL, the start, leaves it out. Render thread; set from any.
+typedef OSStatus (*SGPipelineMixRenderer)(UInt32 frames, AudioBufferList *data, SGPipelineSourcePull pull,
+                                          void *pullContext, UInt32 *sounding);
+void SGPipelineSetMixRenderer(SGPipelineMixRenderer renderer);
+
 // Installs the shared source processor into the pipeline. The pipeline clears its source processor on every
 // output start and format change, so this must run again each time the output is (re)prepared — Sing's prepare
 // hook calls it. Off-render only; a no-op until Spotify has wired a supported source.

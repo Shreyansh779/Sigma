@@ -103,7 +103,7 @@ void SGSetSingIgnoresHeat(BOOL ignores);
 double SGSingHeldLead(void);
 // The seconds to take off `state`'s position for what is heard: the lead held when the clock's line `state` is on
 // began (its first state seen), less what Sing dropped since (SGSingEngineLeadAt). Every correction for the lead reads
-// this; 0 while Sing never ran.
+// this; 0 while Sing never ran. What AutoMix holds ahead (Shared/AutoMix) is in it too.
 double SGSingLeadOf(SPTPlayerState *state);
 // Whether this iPhone runs Sing and reads headphone motion, which spatial voice needs.
 BOOL SGSingSpatialAvailable(void);

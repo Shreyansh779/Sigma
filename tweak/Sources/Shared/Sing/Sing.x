@@ -66,6 +66,7 @@
 #import <pthread.h>
 #import <stdatomic.h>
 #import "Core/SGCore.h"
+#import "Shared/AutoMix/AutoMix.h"
 #import "Shared/HeadGestures/HeadGestures.h"
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/Player/PlayerState.h"
@@ -797,7 +798,7 @@ static CFAbsoluteTime lineStart(SPTPlayerState *state, CFAbsoluteTime at, double
         ClockLine *line = &sg_lines[(sg_lineCount - 1 - k) % kLines];
         // A state stamped after a seek, a skip or a pause's seek back is that report, a new line even where it runs on
         // from the last (a seek back to what was heard).
-        CFAbsoluteTime flushed = atomic_load_explicit(&sg_lastFlush, memory_order_relaxed);
+        CFAbsoluteTime flushed = MAX(atomic_load_explicit(&sg_lastFlush, memory_order_relaxed), SGAutoMixFlushedAt());
         bool reported = line->firstAt < flushed && flushed <= at;
         if (!reported && line->paused == paused && fabs(line->speed - speed) < 1e-3 && fabs(line->origin - origin) < kSameLine * (paused ? 1 : speed)) {
             first = line->firstAt;
@@ -811,11 +812,13 @@ static CFAbsoluteTime lineStart(SPTPlayerState *state, CFAbsoluteTime at, double
 
 double SGSingLeadOf(SPTPlayerState *state) {
     SGSingEngine *engine = atomic_load_explicit(&sg_engine, memory_order_acquire);
-    if (!engine || !state) return 0;
+    // AutoMix reads ahead below Karaoke, so what it holds comes off the same way.
+    if ((!engine && !SGAutoMixRuns()) || !state) return 0;
     NSDate *at = [state respondsToSelector:@selector(timestamp)] ? state.timestamp : nil;
     double asOf = rawAsOf(state);
-    if (![at isKindOfClass:NSDate.class] || asOf < 0) return SGSingEngineLead(engine);
-    return SGSingEngineLeadAt(engine, lineStart(state, at.timeIntervalSinceReferenceDate, asOf));
+    if (![at isKindOfClass:NSDate.class] || asOf < 0) return (engine ? SGSingEngineLead(engine) : 0) + SGAutoMixLeadAt(CFAbsoluteTimeGetCurrent());
+    CFAbsoluteTime start = lineStart(state, at.timeIntervalSinceReferenceDate, asOf);
+    return (engine ? SGSingEngineLeadAt(engine, start) : 0) + SGAutoMixLeadAt(start);
 }
 
 // The last absolute seek's target and the frames pulled when it was asked: from then to the next track, what is heard

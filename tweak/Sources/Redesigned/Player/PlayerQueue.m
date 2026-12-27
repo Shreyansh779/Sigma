@@ -10,7 +10,7 @@
 // Ported from Retrine's tweak/Sources/Redesigned/Player/PlayerQueue.m (https://github.com/oneulddu/Retrine,
 // GPL-3.0, a fork of Vitrine), its Music app page only. Retrine's own note: "History adapted from the GPL-3 jadetheda
 // and michaelmelita1 forks." Left out here: Retrine's sheet and two-column list, the AutoMix toggle and blend line
-// (they lean on Retrine's AutoMix, which Sigma does not have), the AI DJ's queue, animated covers in the rows, the
+// (they lean on Retrine's AutoMix, which Sigma did not port), the AI DJ's queue, animated covers in the rows, the
 // playing bars and the explicit badge. In Retrine the page sits in the player under the lyrics page's thumbnail; here
 // the sheet draws its own cover and title in that room (SGRQueueHead).
 //

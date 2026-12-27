@@ -18,6 +18,7 @@
 #import "Redesigned/Player/Player.h"
 #import "Shared/Fonts/Fonts.h"
 #import "Shared/ArtistBlock/ArtistBlock.h"
+#import "Shared/AutoMix/AutoMix.h"
 #import "Shared/LyricsTranslation/LyricsTranslation.h"
 #import "Shared/Sing/Sing.h"
 #import "Redesigned/Lyrics/LyricsLook.h"
@@ -130,6 +131,9 @@ UIViewController *SGPlayerSettingsPage(void) {
         : @[SGHideRow(@"Shuffle", nil, SGRKeyPlayerHideShuffle), SGHideRow(@"Repeat", nil, SGRKeyPlayerHideRepeat), tilt];
     [sections addObject:SGSection(native ? nil : @"Hide on the player", hidden)];
 
+    SGModRow *mix = SGPageRow(@"AutoMix", ^UIViewController *{ return SGAutoMixSettingsPage(); });
+    mix.value = ^NSString *{ return SGHidden(SGKeyAutoMix) ? @"On" : @"Off"; };
+    [sections addObject:SGSection(nil, @[SGWithTile(mix, @"arrow.triangle.merge", UIColor.systemPurpleColor)])];
     [sections addObject:SGNotedSection(@"Lossless", @[
         SGOptionRow(@"Lossless files", @"Your own FLACs in place of Spotify's stream", SGKeyLossless),
     ], @"Put FLAC or ALAC files in Files › Spotify › Lossless. A file plays when its title and length match the song "

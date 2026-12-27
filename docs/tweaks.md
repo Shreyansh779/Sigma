@@ -133,6 +133,16 @@ Shared:
                   The IPA declares Connect and Google Cast Bonjour service types; pipeline.sh keeps the
                   IPA's existing types. This bridge handles Connect only; Cast is Bonjour-declared but
                   has no equivalent packet bridge here.
+    AutoMix/      the end of a song mixed into the start of the next (AutoMix.h lists its files; Mod Settings > Player >
+                  AutoMix, spotifyglass.automix, off until switched on and read live). It sits in the source slot under
+                  Karaoke (SGPipelineSetMixRenderer) and never skips or seeks: from about 14 s before a mix it pulls
+                  Spotify's mixer ahead at up to 6x, past the change of track, so it needs no Premium and no flag. The mix
+                  is made whole off the main thread (SGMixBuild.m, plain C): both beats found in the sound, with
+                  Spotify's analysis narrowing the tempo and naming the bars where it answers, the ending song
+                  stretched to the next one's tempo when they are within 8%, bars lined up, the bass swapped halfway;
+                  else a plain blend of up to 5 s. Spotify reports the next song as its first frame is read, so its title
+                  comes some 5 s before the mix; the clock has the lead taken off in SGSingLeadOf. harness/automix/check.sh
+                  runs the engine and the mixer on made-up songs with any C compiler. "automix:" in the log.
     Sing/         Karaoke (Sing in the code and its keys), a song's vocals turned down while it plays (Sing.h lists
                   its files): the voice model Voice model chooses (spotifyglass.sing.model, read live: Best quality, the
                   default, is Mel-Band RoFormer, MIT, exported by Vitrine for the Neural Engine and palettized to 6 bits:
