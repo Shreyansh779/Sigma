@@ -1,5 +1,5 @@
 // Moving artwork for a track: its Canvas, or Apple Music's animated album cover where the album has one,
-// and for the lock screen, failing both, the cover over a moving blur of itself (SGFluidClip.h).
+// and for the lock screen, failing both, the cover edge to edge (SGCoverClip.h).
 // SGMotionCatalog.m looks covers and logos up in Apple Music's catalog. SGMotionStore.m keeps every video
 // as a local file, the form the system's lock screen takes.
 #import <UIKit/UIKit.h>
@@ -12,7 +12,7 @@ typedef NS_ENUM(NSInteger, SGLockArtwork) {
     SGLockArtworkOff = 0,
     SGLockArtworkMotion,   // the Canvas, else Apple Music's animated cover (LockScreenMotion.x)
     SGLockArtworkLyrics,   // a clip per line of lyrics (Shared/LockScreenLyrics/LyricsArtwork.x)
-    SGLockArtworkEverySong,   // Moving artwork, else the cover over a moving blur of it (LockScreenMotion.x)
+    SGLockArtworkEverySong,   // Moving artwork, else the cover edge to edge (LockScreenMotion.x)
 };
 // Off below iOS 26, which has no animated artwork on the lock screen.
 SGLockArtwork SGLockScreenArtwork(void);

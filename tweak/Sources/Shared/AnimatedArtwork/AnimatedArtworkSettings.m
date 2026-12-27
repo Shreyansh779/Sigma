@@ -40,7 +40,7 @@ NSArray *SGLockScreenMotionRows(void) {
         star.changed = ^(BOOL on) { };
         return @[
             SGChoiceRow(@"Full-screen artwork", @"The Canvas or Apple Music's animated cover, or the lyrics a line at a time. "
-                                                 @"Every song puts the cover over a moving blur of it where a song has neither",
+                                                 @"Every song fills the screen with the still cover where a song has neither",
                         SGKeyLockScreenArtwork, @[@"Off", @"Moving artwork", @"Lyrics", @"Every song"], SGLockArtworkOff),
             style,
             star,

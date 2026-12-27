@@ -1,5 +1,5 @@
 // The lock screen's artwork moves: the track's Canvas, else Apple Music's animated album cover, and with
-// Every song chosen, failing both, the cover over a moving blur of itself (SGFluidClip.h). iOS 26 takes a
+// Every song chosen, failing both, the cover edge to edge, held still (SGCoverClip.h). iOS 26 takes a
 // local video through MPMediaItemAnimatedArtwork under one of two now playing keys, 1:1 or 3:4, of those
 // the system lists. It rides on Spotify's now playing info as an extra (Shared/Player/NowPlayingExtras.h).
 //
@@ -18,7 +18,7 @@
 #import <MediaPlayer/MediaPlayer.h>
 #import "Core/SGCore.h"
 #import "AnimatedArtwork.h"
-#import "SGFluidClip.h"
+#import "SGCoverClip.h"
 #import "SGMotionClip.h"
 #import "Shared/LockScreenArtwork/SGAppleArtwork.h"
 #import "Shared/LockScreenArtwork/SGArtworkFile.h"
@@ -204,7 +204,7 @@ static void withCover(NSString *title, void (^then)(CGImageRef cover)) {
         NSDictionary *info = MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo;
         MPMediaItemArtwork *artwork = info[MPMediaItemPropertyArtwork];
         UIImage *cover = [info[MPMediaItemPropertyTitle] isEqual:title] && [artwork isKindOfClass:MPMediaItemArtwork.class]
-            ? [artwork imageWithSize:CGSizeMake(600, 600)] : nil;
+            ? [artwork imageWithSize:artwork.bounds.size] : nil;
         dispatch_async(sg_queue, ^{ then(cover.CGImage); });
     });
 }
@@ -222,13 +222,13 @@ static NSString *pictureOf(SPTPlayerTrack *track, NSDictionary *metadata) {
 API_AVAILABLE(ios(26.0))
 static void showCover(NSString *picture) {
     if (![MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys containsObject:MPNowPlayingInfoProperty3x4AnimatedArtwork]) return;
-    NSURL *file = SGMotionMadeFile([@"fluid\nv4\n" stringByAppendingString:picture]);
+    NSURL *file = SGMotionMadeFile([@"cover\nv1\n" stringByAppendingString:picture]);
     NSString *title = sg_title;
     CGSize size = SGLyricsClipSize(SGMotionPixels());
     MPMediaItemAnimatedArtwork *artwork = [[MPMediaItemAnimatedArtwork alloc] initWithArtworkID:file.lastPathComponent
         previewImageRequestHandler:^(CGSize wanted, void (^completion)(UIImage *)) {
             withCover(title, ^(CGImageRef cover) {
-                CGImageRef frame = SGFluidClipFrame(cover, size);
+                CGImageRef frame = SGCoverClipFrame(cover, size);
                 completion(frame ? filled([UIImage imageWithCGImage:frame], wanted) : nil);
                 CGImageRelease(frame);
             });
@@ -236,7 +236,11 @@ static void showCover(NSString *picture) {
         videoAssetFileURLRequestHandler:^(CGSize wanted, void (^completion)(NSURL *)) {
             withCover(title, ^(CGImageRef cover) {
                 CFAbsoluteTime start = CFAbsoluteTimeGetCurrent();
-                BOOL ok = [NSFileManager.defaultManager fileExistsAtPath:file.path] || SGFluidClipWrite(file, cover, size);
+                BOOL ok = [NSFileManager.defaultManager fileExistsAtPath:file.path];
+                CGImageRef frame = ok ? NULL : SGCoverClipFrame(cover, size);
+                // A lyrics clip with no words is its backdrop held still.
+                if (frame) ok = SGLyricsClipWrite(file, frame, nil, nil, size, SGLyricsClipStill);
+                CGImageRelease(frame);
                 SGLog(@"lock motion: the cover's clip %@ %@ in %.0f ms", file.lastPathComponent, ok ? @"ready" : @"not written",
                       (CFAbsoluteTimeGetCurrent() - start) * 1000);
                 completion(ok ? file : nil);

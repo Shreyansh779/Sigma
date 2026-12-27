@@ -159,12 +159,14 @@ BOOL SGLyricsClipWrite(NSURL *file, CGImageRef backdrop, NSString *line, NSStrin
     AVAssetWriter *writer = [AVAssetWriter assetWriterWithURL:partial fileType:AVFileTypeMPEG4 error:nil];
     if (!writer) return NO;
     int32_t frames = style == SGLyricsClipAnimated ? kLoopSeconds * kFPS : 1;
+    // A still is a single frame and LockScreenMotion.x writes sharp covers as one, so it gets the bits of many.
+    int32_t bitRate = style == SGLyricsClipAnimated ? 2000000 : 50000000;
     CMTime length = CMTimeMake(style == SGLyricsClipAnimated ? kLoopSeconds : kStillSeconds, 1);
     AVAssetWriterInput *input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:@{
         AVVideoCodecKey: AVVideoCodecTypeH264,
         AVVideoWidthKey: @(size.width),
         AVVideoHeightKey: @(size.height),
-        AVVideoCompressionPropertiesKey: @{AVVideoAverageBitRateKey: @(2000000), AVVideoMaxKeyFrameIntervalKey: @(kFPS)},
+        AVVideoCompressionPropertiesKey: @{AVVideoAverageBitRateKey: @(bitRate), AVVideoMaxKeyFrameIntervalKey: @(kFPS)},
     }];
     AVAssetWriterInputPixelBufferAdaptor *adaptor = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:input
         sourcePixelBufferAttributes:@{
