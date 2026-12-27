@@ -23,7 +23,8 @@ static const double kNextSeconds = 14;   // of the next song, enough to hear its
 static const double kShyOfEnd = 1.5;     // the first of the two stops this short of the change
 static const double kEarliestExit = 23;  // the ring holds no more than this and the rest
 static const double kSpare = 1.5;        // seconds to make the mix in
-static const double kBoundaryOff = 2.5;  // a new track further from where the last one ends was not reached by playing
+static const double kBoundaryOff = 2.5;  // read to this short of its end, a song has been played up to
+static const double kCrossfade = 12;     // Spotify's longest: the next in the queue may come this early
 static const double kShortestSong = 60, kShortestNext = 45;
 
 typedef NS_ENUM(NSInteger, Stage) { StageIdle, StageReading, StageBuilding, StageArmed };
@@ -159,13 +160,24 @@ static void takeReport(SPTPlayerState *state) {
     if (![track isEqualToString:sg_track]) {
         // Made somewhere in the burst of one render, so its middle is taken.
         double start = startOf(state) - (status.read != status.heard ? status.burst / 2.0 : 0);
-        BOOL reached = (!sg_upNext || [track isEqualToString:sg_upNext]) && fabs(start - sg_end) < kBoundaryOff * SGMixRate;
-        if (sg_stage == StageReading && !sg_crossed && [track isEqualToString:sg_next] && fabs(start - sg_boundary) < kBoundaryOff * SGMixRate) {
-            SGLog(@"automix: the next song reached %.2f s from where it was expected, %.1f s ahead of what plays",
-                  (start - sg_boundary) / SGMixRate, (start - (double)status.heard) / SGMixRate);
-            sg_crossed = YES;
-            sg_boundary = start;
-        } else if (sg_stage != StageIdle && !status.mixing) standDown(@"another song was played");
+        // A report half a second late is 3 s of the stream while reading runs at 6x, so where it seems to start says
+        // little: a song read to its end has been played up to, whatever comes next.
+        double off = (start - sg_end) / SGMixRate;
+        BOOL readOut = sg_known && (double)status.read >= sg_end - kBoundaryOff * SGMixRate;
+        // The song waited for is taken by its name, as Retrine does: a skip to it has dropped the plan already.
+        BOOL awaited = sg_stage == StageReading && !sg_crossed && [track isEqualToString:sg_next];
+        BOOL reached = awaited || readOut || ([track isEqualToString:sg_upNext] && fabs(off) < kCrossfade);
+        if (sg_stage != StageIdle || (sg_known && status.read != status.heard))
+            SGLog(@"automix: new track %.2f s off the last one's end, %.1f s ahead of what plays: %@", off,
+                  ((double)status.read - (double)status.heard) / SGMixRate, reached ? @"played up to" : @"picked");
+        if (awaited) {
+            if (off < -kBoundaryOff) standDown(@"the next song came early, is Spotify's Crossfade on?");
+            else {
+                sg_crossed = YES;
+                start = fmin(start, sg_boundary);   // late is the report, not the song
+                sg_boundary = start;
+            }
+        } else if (sg_stage != StageIdle && !status.mixing) standDown(reached ? @"another song came next" : @"another song was played");
         if (!reached && sg_known && status.read != status.heard) {
             // Picked, not played up to: the song before it is not heard out.
             drop();
@@ -174,6 +186,7 @@ static void takeReport(SPTPlayerState *state) {
         }
         sg_track = track;
         sg_start = start;
+        sg_end = start + state.duration * SGMixRate;
         sg_known = YES;
         return;
     }
@@ -302,7 +315,8 @@ static void tick(void) {
             if ([SGURIString(state.track.URI) isEqualToString:sg_track]) plan(state, status);
             break;
         case StageReading:
-            if (!sg_crossed) {
+            // A new track still loading is not taken yet, and its queue is not this song's.
+            if (!sg_crossed && [SGURIString(state.track.URI) isEqualToString:sg_track]) {
                 NSString *why = songsRefuse(state);
                 if (!why && ![SGURIString(nextTrack(state).URI) isEqualToString:sg_next]) why = @"the queue changed";
                 if (why) { standDown(why); break; }
