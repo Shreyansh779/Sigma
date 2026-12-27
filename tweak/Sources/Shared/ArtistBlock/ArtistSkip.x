@@ -41,7 +41,7 @@ static NSString *trackKey(SPTPlayerTrack *track) {
     return [uri isKindOfClass:NSURL.class] ? ((NSURL *)uri).absoluteString : [uri description];
 }
 
-static NSDictionary *blockedArtistOf(SPTPlayerTrack *track) {
+NSDictionary *SGBlockedArtistOf(id track) {
     NSArray<NSDictionary *> *artists = SGArtistsOfTrack(track);
     if (!SGFlag(SGKeyArtistBlockFeatured, NO) && artists.count > 1) artists = @[artists.firstObject];
     // The list is read from defaults once for the track, not once per credited artist.
@@ -76,7 +76,7 @@ static void trackMayHaveChanged(void) {
     if (!key || [key isEqualToString:sg_seenTrack]) return;
     sg_seenTrack = key;
 
-    NSDictionary *artist = blockedArtistOf(track);
+    NSDictionary *artist = SGBlockedArtistOf(track);
     if (artist) skip(track, artist);
 }
 

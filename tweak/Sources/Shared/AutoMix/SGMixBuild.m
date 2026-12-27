@@ -9,8 +9,7 @@ enum { kHop = 220 };                         // the onsets' step, 5 ms
 static const double kSlowest = 80, kFastest = 160;   // tempos are read within one octave: half or double is the same beat
 static const double kPriorWidth = 0.04;      // how far from Spotify's tempo the sound's own is looked for
 static const double kBeatSure = 4;           // the onsets on the beats over the average one, for a beat to count as there
-static const double kStretchMost = 0.08;     // beyond this a changed tempo is heard
-static const double kBoundaryOff = 0.3;      // how far off the boundary given may be, in seconds
+static const double kStretchMost = 0.15;     // beyond this a changing tempo is heard; each song is halfway there at most while loud
 static const double kPlainSeconds = 5, kShortest = 1.5;
 static const double kBassHz = 200;
 
@@ -67,6 +66,19 @@ static double folded(double tempo) {
     while (tempo < kSlowest) tempo *= 2;
     while (tempo >= kFastest) tempo /= 2;
     return tempo;
+}
+
+// The last song's speed at the next one's tempo, 0 where that is too far off. Half or double is the same beat.
+static double speedTo(double tempoOut, double tempoIn) {
+    double speed = tempoIn / tempoOut;
+    if (speed > M_SQRT2) speed /= 2;
+    if (speed < M_SQRT1_2) speed *= 2;
+    return fabs(log(speed)) <= log(1 + kStretchMost) ? speed : 0;
+}
+
+double SGMixLength(double tempoOut, double tempoIn, double seconds) {
+    tempoOut = folded(tempoOut), tempoIn = folded(tempoIn);
+    return !tempoOut || !tempoIn || speedTo(tempoOut, tempoIn) ? seconds : fmin(seconds, kPlainSeconds);
 }
 
 static Beats findBeats(const SGMixAsk *a, uint64_t from, uint64_t to, double prior) {
@@ -158,47 +170,43 @@ static uint64_t firstSound(const SGMixAsk *a, uint64_t from, uint64_t to) {
     return from;
 }
 
-// The quietest 20 ms near where the songs should meet: a report of Spotify's says only roughly where.
-static uint64_t quietest(const SGMixAsk *a) {
-    enum { block = SGMixRate / 50 };
-    uint64_t reach = (uint64_t)(kBoundaryOff * SGMixRate), best = a->boundary;
-    double least = INFINITY;
-    for (uint64_t at = a->boundary - reach; at + block <= a->boundary + reach; at += block) {
-        double sum = 0;
-        for (uint32_t i = 0; i < block; i++) sum += fabsf(monoAt(a, at + i));
-        if (sum < least) least = sum, best = at + block / 2;
-    }
-    return best;
-}
+// ---- the songs moved to each other's tempo
 
-// ---- the last song at the next one's tempo
+// A song played from `from` on, or back from it (`by` -1), at its own speed there and `speed` at the mix's other end,
+// changing evenly between.
+typedef struct { uint64_t from; int by; double speed; uint32_t frames; } Glide;
+
+// The frames of the song gone by after `at` of the mix's.
+static double gone(Glide g, double at) { return at + (g.speed - 1) * at * at / (2 * g.frames); }
+static uint32_t place(Glide g, int64_t frame) { return (uint32_t)(g.from + g.by * frame) & (SGMixRing - 1); }
+
+enum { kPiece = 1024 };
 
 // Waveform similarity overlap-add: each piece is taken from within 10 ms of where the tempo puts it, where it runs on
-// best from the piece before, so the pitch stays. At a speed of 1 it is a copy.
+// best from the piece before, so the pitch stays. The first piece is a copy, so the song runs on into the mix, or out of it.
 // shortcut: a drum hit may land up to 10 ms off or be softened, fine to kStretchMost; a phase vocoder to go beyond it.
-static void stretch(const float *ring, uint64_t from, double speed, float *out, uint32_t frames, const int32_t *offsets) {
-    enum { piece = 1024 };
-    uint64_t taken = from;
-    for (uint32_t k = 0; k * piece < frames; k++) {
-        uint64_t next = from + (uint64_t)llround((double)k * piece * speed) + offsets[k];
-        uint32_t count = frames - k * piece < piece ? frames - k * piece : piece;
+static void stretch(const float *ring, Glide g, float *out, const int32_t *offsets) {
+    int64_t taken = 0;
+    for (uint32_t k = 0; k * kPiece < g.frames; k++) {
+        int64_t next = llround(gone(g, k * (double)kPiece)) + offsets[k];
+        uint32_t count = g.frames - k * kPiece < kPiece ? g.frames - k * kPiece : kPiece;
         for (uint32_t i = 0; i < count; i++) {
-            float old = ring[(taken + i) & (SGMixRing - 1)], fresh = ring[(next + i) & (SGMixRing - 1)];
-            float part = k ? (float)i / piece : 1;
-            out[k * piece + i] = old + (fresh - old) * part;
+            float old = ring[place(g, taken + i)], fresh = ring[place(g, next + i)];
+            uint32_t at = k * kPiece + i;
+            out[g.by > 0 ? at : g.frames - 1 - at] = old + (fresh - old) * (k ? (float)i / kPiece : 1);
         }
-        taken = next + piece;
+        taken = next + kPiece;
     }
 }
 
-static int32_t *stretchOffsets(const SGMixAsk *a, uint64_t from, double speed, uint32_t frames) {
-    enum { piece = 1024, reach = 441 };
-    uint32_t pieces = frames / piece + 1;
+static int32_t *stretchOffsets(const SGMixAsk *a, Glide g) {
+    enum { reach = 441 };
+    uint32_t pieces = g.frames / kPiece + 1;
     int32_t *offsets = calloc(pieces, sizeof(int32_t));
-    if (!offsets) return NULL;
-    uint64_t taken = from + piece;
+    if (!offsets || g.speed == 1) return offsets;   // a copy
+    int64_t taken = kPiece;
     for (uint32_t k = 1; k < pieces; k++) {
-        uint64_t ideal = from + (uint64_t)llround((double)k * piece * speed);
+        int64_t ideal = llround(gone(g, k * (double)kPiece));
         double best = -INFINITY;
         int32_t at = 0;
         // Every fourth offset by every fourth sample, then each one around the best.
@@ -207,8 +215,9 @@ static int32_t *stretchOffsets(const SGMixAsk *a, uint64_t from, double speed, u
             if (pass) best = -INFINITY;
             for (int32_t d = low; d <= high; d += by) {
                 double product = 0, power = 1e-9;
-                for (uint32_t i = 0; i < piece; i += pass ? 1 : 4) {
-                    float x = monoAt(a, taken + i), y = monoAt(a, ideal + d + i);
+                for (uint32_t i = 0; i < kPiece; i += pass ? 1 : 4) {
+                    uint32_t from = place(g, taken + i), to = place(g, ideal + d + i);
+                    float x = 0.5f * (a->left[from] + a->right[from]), y = 0.5f * (a->left[to] + a->right[to]);
                     product += x * y;
                     power += y * y;
                 }
@@ -218,102 +227,120 @@ static int32_t *stretchOffsets(const SGMixAsk *a, uint64_t from, double speed, u
                 if (score > best) best = score, at = d;
             }
         }
-        offsets[k] = speed == 1 ? 0 : at;
-        taken = ideal + offsets[k] + piece;
+        offsets[k] = at;
+        taken = ideal + at + kPiece;
     }
     return offsets;
 }
 
 // ---- the blend
 
-static void blend(const float *old, const float *ring, uint64_t in, float *out, uint32_t frames, double bassFrames) {
+// Equal power above the bass over the whole mix, even at `turn`; the bass changes hands in the `bassFrames` up to it.
+static void blend(const float *old, const float *new, float *out, uint32_t frames, double turn, double bassFrames) {
     float pole = 1 - expf(-2 * (float)M_PI * (float)kBassHz / SGMixRate), low[2][2] = {{0}};
+    float bend = (float)(log(0.5) / log(turn / frames));
     for (uint32_t i = 0; i < frames; i++) {
-        float source[2] = {old[i], ring[(in + i) & (SGMixRing - 1)]}, bass[2];
+        float source[2] = {old[i], new[i]}, bass[2];
         for (int s = 0; s < 2; s++) {
             low[s][0] += pole * (source[s] - low[s][0]);
             low[s][1] += pole * (low[s][0] - low[s][1]);
             bass[s] = low[s][1];
         }
-        // Equal power above the bass over the whole mix; the bass changes hands around the middle.
-        float t = (float)(i + 1) / frames, turn = t * (float)M_PI_2;
-        float b = (float)((i + 1 - frames / 2.0) / bassFrames + 0.5);
+        float t = powf((float)(i + 1) / frames, bend) * (float)M_PI_2;
+        float b = (float)((i + 1 - turn) / bassFrames + 1);
         b = fminf(1, fmaxf(0, b)) * (float)M_PI_2;
-        float x = (source[0] - bass[0]) * cosf(turn) + (source[1] - bass[1]) * sinf(turn) + bass[0] * cosf(b) + bass[1] * sinf(b);
+        float x = (source[0] - bass[0]) * cosf(t) + (source[1] - bass[1]) * sinf(t) + bass[0] * cosf(b) + bass[1] * sinf(b);
         float size = fabsf(x);
         out[i] = size > 0.95f ? copysignf(0.95f + 0.05f * tanhf((size - 0.95f) / 0.05f), x) : x;
     }
 }
 
+// The one of `first`, `first` + `step`... nearest `near`, kept between `low` and `high`; -1 with none there.
+static double nearest(double first, double step, double near, double low, double high) {
+    double at = first + round((near - first) / step) * step;
+    while (at > high) at -= step;
+    while (at < low) at += step;
+    return at <= high ? at : -1;
+}
+
 bool SGMixBuild(const SGMixAsk *a, float *left, float *right, SGMixMade *made) {
     *made = (SGMixMade){.speed = 1};
-    if (a->boundary < a->earliest + 2 * SGMixRate || a->end < a->boundary + 2 * SGMixRate || a->end - a->earliest > SGMixRing) return false;
-    uint64_t boundary = quietest(a), entry = boundary + a->entry;
-    made->boundary = boundary;
+    if (a->last < a->earliest + 2 * SGMixRate || a->first < a->last || a->end < a->first + 2 * SGMixRate || a->end - a->earliest > SGMixRing) return false;
+    uint64_t entry = a->first + a->entry;
     if (a->end < entry + 2 * SGMixRate) return false;
-    uint64_t lastOut = lastSound(a, a->earliest, boundary), firstIn = firstSound(a, entry, a->end);
-    if (firstIn + 2 * SGMixRate > a->end || loudness(a, firstIn) < 1e-5) return false;
+    uint64_t lastOut = lastSound(a, a->earliest, a->last), firstIn = firstSound(a, entry, a->end);
+    if (firstIn + 2 * SGMixRate > a->end) firstIn = entry;   // all but silent: the last song fades out over it
 
     Beats out = findBeats(a, a->earliest, lastOut, a->tempoOut), in = findBeats(a, firstIn, a->end, a->tempoIn);
     // Spotify's tempo can be wrong for a song: then the sound alone says.
     if (a->tempoOut && out.sure < kBeatSure) out = findBeats(a, a->earliest, lastOut, 0);
     if (a->tempoIn && in.sure < kBeatSure) in = findBeats(a, firstIn, a->end, 0);
     bool outBeat = out.sure >= kBeatSure, inBeat = in.sure >= kBeatSure;
-    if (outBeat) made->tempoOut = 60.0 * SGMixRate / out.period;
-    if (inBeat) made->tempoIn = 60.0 * SGMixRate / in.period;
-    if (outBeat && inBeat) {
-        double speed = out.period / in.period;
-        if (speed > M_SQRT2) speed /= 2;
-        if (speed < M_SQRT1_2) speed *= 2;
-        if (fabs(speed - 1) <= kStretchMost) {
-            // Tempos this close are one tempo: the grid's own error is no smaller.
-            if (fabs(speed - 1) < 0.0005) speed = 1;
-            double barIn = 4 * in.period, barOut = 4 * out.period;
-            double startIn = firstIn + in.first + downbeat(a, in, firstIn, a->end, a->barIn) * in.period;
-            // A bar that starts just before the first beat heard is that bar, not the next.
-            while (startIn - barIn >= firstIn - 0.1 * in.period) startIn -= barIn;
-            double startOut = a->earliest + out.first + downbeat(a, out, a->earliest, lastOut, a->barOut) * out.period;
-            while (startOut - barOut >= a->earliest) startOut -= barOut;
-            for (int bars = (int)fmax(1, round(a->seconds * SGMixRate / barIn)); bars >= 1; bars--) {
-                double frames = bars * barIn;
-                if (frames > SGMixLongest || startIn + frames > a->end) continue;
-                double latest = lastOut + 0.25 * SGMixRate - frames * speed;
-                if (latest < startOut) continue;
-                double wish = fmin(a->exit, latest), at = startOut + round((wish - startOut) / barOut) * barOut;
-                if (at < startOut) at = startOut;
-                if (at > latest) at -= barOut;
-                if (at < startOut) continue;
-                made->out = (uint64_t)llround(at);
-                made->in = (uint64_t)llround(startIn);
-                made->frames = (uint32_t)frames;
-                made->speed = speed;
-                made->matched = true;
-                break;
-            }
+    double startOut = 0, startIn = 0, barOut = 4 * out.period, barIn = 4 * in.period;
+    if (outBeat) {
+        made->tempoOut = 60.0 * SGMixRate / out.period;
+        startOut = a->earliest + out.first + downbeat(a, out, a->earliest, lastOut, a->barOut) * out.period;
+        while (startOut - barOut >= a->earliest) startOut -= barOut;
+    }
+    if (inBeat) {
+        made->tempoIn = 60.0 * SGMixRate / in.period;
+        startIn = firstIn + in.first + downbeat(a, in, firstIn, a->end, a->barIn) * in.period;
+        // A bar that starts just before the first beat heard is that bar, not the next; with an opening left out, there is
+        // sound before it.
+        while (startIn - barIn >= firstIn - (a->entry ? 0.5 : 0.1) * in.period) startIn -= barIn;
+    }
+    double turn = 0, handover = 0.5 * SGMixRate, speed = outBeat && inBeat ? speedTo(made->tempoOut, made->tempoIn) : 0;
+    if (speed) {
+        // Tempos this close are one tempo: the grid's own error is no smaller.
+        if (fabs(speed - 1) < 0.0005) speed = 1;
+        // A bar of the mix, at the tempo halfway: from one song's to the other's evenly, both take as many beats.
+        double bar = barIn * 2 * speed / (1 + speed);
+        for (int bars = (int)fmax(1, round(a->seconds * SGMixRate / bar)); bars >= 1; bars--) {
+            double frames = bars * bar, taken = frames * (1 + speed) / 2, given = frames * (1 + 1 / speed) / 2;
+            if (frames > SGMixLongest || startIn + given > a->end) continue;
+            double at = nearest(startOut, barOut, a->exit, a->earliest, lastOut + 0.25 * SGMixRate - taken);
+            if (at < 0) continue;
+            made->out = (uint64_t)llround(at);
+            made->frames = (uint32_t)frames;
+            made->in = (uint64_t)llround(startIn + given) - made->frames;
+            made->speed = speed;
+            made->matched = true;
+            // The bar line in the middle, where so much of the beats has gone by.
+            double part = bars > 1 ? round(bars / 2.0) / bars : 0.5;
+            turn = frames * (speed == 1 ? part : (sqrt(1 + part * (speed * speed - 1)) - 1) / (speed - 1));
+            handover = in.period;
+            break;
         }
     }
     if (!made->frames) {
         double room = fmin((double)(lastOut - a->earliest), (double)(a->end - firstIn)) / SGMixRate;
-        double seconds = fmin(fmin(a->seconds, kPlainSeconds), room);
-        if (seconds < kShortest) return false;
-        made->frames = (uint32_t)(seconds * SGMixRate);
+        double length = fmin(fmin(a->seconds, kPlainSeconds), room);
+        if (length < kShortest) return false;
+        made->frames = (uint32_t)(length * SGMixRate);
         uint64_t latest = lastOut - made->frames;
-        // Shorter than asked for, so later: no more of the song is given up than the blend needs.
-        made->out = a->windsDown && a->windsDown < latest ? a->windsDown : latest;
+        made->out = a->exit < latest ? a->exit : latest;
         if (made->out < a->earliest) made->out = a->earliest;
         made->in = firstIn;
+        turn = made->frames / 2.0;
+        if (outBeat && inBeat) {
+            // Two tempos cannot run together, but a bar of the next song can come in on a beat of the last one.
+            double most = made->frames, bar = nearest(startIn - firstIn, barIn, turn, 0.3 * most, 0.7 * most);
+            if (bar < 0) bar = nearest(startIn - firstIn, in.period, turn, 0.3 * most, 0.7 * most);
+            double at = bar < 0 ? -1 : nearest(startOut - bar, out.period, made->out, a->earliest, latest);
+            if (at >= 0) made->out = (uint64_t)llround(at), turn = bar, handover = in.period;
+        }
     }
 
-    int32_t *offsets = stretchOffsets(a, made->out, made->speed, made->frames);
-    float *old = malloc(made->frames * sizeof(float));
-    bool ok = offsets && old;
-    double bass = made->matched ? 2 * in.period : 0.5 * SGMixRate;
+    Glide ending = {made->out, 1, made->speed, made->frames}, starting = {made->in + made->frames - 1, -1, 1 / made->speed, made->frames};
+    int32_t *endingOffsets = stretchOffsets(a, ending), *startingOffsets = stretchOffsets(a, starting);
+    float *old = malloc(made->frames * sizeof(float)), *new = malloc(made->frames * sizeof(float));
+    bool ok = endingOffsets && startingOffsets && old && new;
     for (int c = 0; ok && c < 2; c++) {
         const float *ring = c ? a->right : a->left;
-        stretch(ring, made->out, made->speed, old, made->frames, offsets);
-        blend(old, ring, made->in, c ? right : left, made->frames, bass);
+        stretch(ring, ending, old, endingOffsets);
+        stretch(ring, starting, new, startingOffsets);
+        blend(old, new, c ? right : left, made->frames, turn, handover);
     }
-    free(offsets);
-    free(old);
+    free(endingOffsets), free(startingOffsets), free(old), free(new);
     return ok;
 }

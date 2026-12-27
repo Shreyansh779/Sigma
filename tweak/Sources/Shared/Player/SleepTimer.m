@@ -12,6 +12,7 @@
 #import "Shared/Player/PlayerState.h"
 #import "Shared/Player/SpeedPitch.h"
 #import "Shared/Player/SleepTimer.h"
+#import "Shared/Sing/Sing.h"
 
 static const NSTimeInterval kCheckEvery = 0.25;
 // The end of track and end of album timers pause this close to the end, so the next track never starts.
@@ -102,6 +103,11 @@ NSTimeInterval SGSleepTimerTrackLeft(SPTPlayerState *state) {
     return duration > 0 && position >= 0 ? MAX(0, duration - position / 1000.0) : -1;
 }
 
+// Seconds until the track named is heard: Karaoke and AutoMix may still hold the end of the one before it.
+static NSTimeInterval untilHeard(SPTPlayerState *state) {
+    return MAX(0, SGSingLeadOf(state) - SGSingSourcePosition(state));
+}
+
 static void stopChecking(void) {
     [sg_timer invalidate];
     sg_timer = nil;
@@ -121,10 +127,10 @@ static NSTimeInterval secondsLeft(SPTPlayerState *state) {
             return MAX(0, sg_end.timeIntervalSinceNow);
         case SGSleepTimerEndOfTrack:
             // On the next track already, should the length not have been known.
-            return [track isEqualToString:sg_track] ? SGSleepTimerTrackLeft(state) : 0;
+            return [track isEqualToString:sg_track] ? SGSleepTimerTrackLeft(state) : untilHeard(state);
         case SGSleepTimerEndOfAlbum: {
             NSString *context = SGURIString(state.contextURI);
-            if (!(context == sg_context || [context isEqualToString:sg_context]) || isAutoplay(state.track)) return 0;
+            if (!(context == sg_context || [context isEqualToString:sg_context]) || isAutoplay(state.track)) return untilHeard(state);
             return SGSleepTimerOnLastOfContext(state) ? SGSleepTimerTrackLeft(state) : -1;
         }
         default:

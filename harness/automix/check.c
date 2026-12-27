@@ -1,15 +1,14 @@
 // AutoMix's engine and mixer on made-up songs, against a stand-in for Spotify's mixer. check.sh runs it.
-#include "../../tweak/Sources/Shared/AutoMix/SGMixEngine.h"
+#include "song.h"
 #include "../../tweak/Sources/Shared/AutoMix/SGMixBuild.h"
-#include <math.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 static int failures;
 #define CHECK(ok, ...) do { bool good = (ok); if (!good) failures++; printf("%s ", good ? "ok  " : "FAIL"); printf(__VA_ARGS__); printf("\n"); } while (0)
 
-// The stream Spotify's mixer hands over: song after song with no gap.
+// The stream Spotify's mixer hands over: song after song with no gap. What it has not ready it gives as zeros, and says
+// nothing of it.
 static float *stream;
 static uint64_t length, handed;
 static uint32_t most = UINT32_MAX;   // what the decoder has ready for one render
@@ -17,36 +16,11 @@ static uint32_t ready;
 static int32_t pull(void *context, uint32_t frames, float *left, float *right, uint32_t *got) {
     uint32_t count = frames < ready ? frames : ready;
     if (handed + count > length) count = (uint32_t)(length - handed);
-    for (uint32_t i = 0; i < count; i++) left[i] = stream[handed + i], right[i] = -stream[handed + i] * 0.5f;
+    for (uint32_t i = 0; i < frames; i++) left[i] = i < count ? stream[handed + i] : 0, right[i] = -left[i] * 0.5f;
     handed += count;
     if (ready != UINT32_MAX) ready -= count;
-    *got = count;
+    if (got) *got = frames;
     return 0;
-}
-
-static float noise(void) { return rand() / (float)RAND_MAX * 2 - 1; }
-
-// Four to the floor: a kick on each beat, louder on the bar, a hat between, a chord held under it.
-static void song(uint64_t at, double seconds, double tempo, double first, double pitch, bool drums, bool messy) {
-    uint64_t count = (uint64_t)(seconds * SGMixRate);
-    double beat = 60 / tempo;
-    for (uint64_t i = 0; i < count; i++) {
-        double t = (double)i / SGMixRate, since = fmod(t - first + 1000 * beat, beat);
-        long number = lround(floor((t - first) / beat + 1e-9));
-        float x = 0.08f * (float)(sin(2 * M_PI * pitch * t) + sin(2 * M_PI * pitch * 1.5 * t));
-        if (drums && t >= first) {
-            x += (float)((number % 4 ? 0.4 : 0.6) * exp(-since * 18) * sin(2 * M_PI * 55 * since));
-            double off = fmod(since + beat / 2, beat);
-            x += 0.1f * noise() * (float)exp(-off * 80);
-        }
-        if (messy) {
-            // A changing line off the beat, a syncopated second drum and a bed of noise, all louder than the kick's tail.
-            double eighth = beat / 2, on = fmod(t - first + 1000 * beat + 0.031, eighth * 3);
-            x = 0.6f * x + 0.2f * (float)(sin(2 * M_PI * pitch * pow(2, ((number * 7) % 5) / 12.0) * t) * exp(-on * 4))
-                + 0.15f * noise() * (float)exp(-fmod(t - first + 1000 * beat, beat * 0.75) * 40) + 0.04f * noise();
-        }
-        stream[at + i] = x;
-    }
 }
 
 static float *heard;
@@ -61,14 +35,16 @@ static void render(uint32_t frames) {
     now += (double)frames / SGMixRate;
 }
 
-// Kick energy in the 30 ms from 10 ms before each beat, over the 30 ms before those: a kick may land 10 ms early.
-static double strength(const float *x, double at, double tempo, int beats) {
+// Kick energy in the 30 ms from 10 ms before each beat, over the 30 ms before those: a kick may land 10 ms early. The
+// beats go evenly from `beat` frames apart to `beat` / `speed` over the mix.
+static double strength(const float *x, uint32_t frames, double beat, double speed) {
     double after = 0, before = 0;
-    for (int b = 0; b < beats; b++) {
-        int64_t i = (int64_t)(at + b * 60 / tempo * SGMixRate) - SGMixRate / 100;
+    for (int n = 1;; n++) {
+        double at = speed == 1 ? n * beat : frames * (sqrt(1 + 2 * n * beat * (speed - 1) / frames) - 1) / (speed - 1);
+        int64_t i = (int64_t)at - SGMixRate / 100;
+        if (i + 1323 > frames) return after / (before + 1e-9);
         for (int k = 0; k < 1323; k++) after += x[i + k] * x[i + k], before += x[i - 1323 + k] * x[i - 1323 + k];
     }
-    return after / (before + 1e-9);
 }
 
 typedef struct { double tempoA, tempoB, lengthA, firstA, firstB; bool drumsB, prior, messy; } Case;
@@ -77,14 +53,14 @@ static void transition(const char *name, Case c, bool expectMatched) {
     printf("-- %s\n", name);
     SGMixFlush();
     uint64_t a = handed, b = a + (uint64_t)(c.lengthA * SGMixRate);
-    song(a, c.lengthA, c.tempoA, c.firstA, 220, true, c.messy);
-    song(b, 60, c.tempoB, c.firstB, 247, c.drumsB, c.messy);
+    song(stream + a, c.lengthA, c.tempoA, c.firstA, 220, true, c.messy);
+    song(stream + b, 60, c.tempoB, c.firstB, 247, c.drumsB, c.messy);
     length = b + 60 * SGMixRate;
     uint64_t start = heardCount;
     double jumped = SGMixJumped();
     uint64_t exit = b - 12 * SGMixRate;
-    SGMixReadAhead(0, exit - 14 * SGMixRate, b - 3 * SGMixRate / 2);
-    SGMixReadAhead(1, exit - 7 * SGMixRate, b + 14 * SGMixRate);
+    while (SGMixRead().heard < exit - 11 * SGMixRate) render(1024);
+    SGMixReadAhead(b + 14 * SGMixRate, SGMixFastest);
     while (SGMixRead().read < b + 14 * SGMixRate && SGMixRead().heard < exit) render(1024);
     SGMixStatus s = SGMixRead();
     CHECK(s.read == b + 14 * SGMixRate, "read ahead with %.1f s to spare", (exit - (double)s.heard) / SGMixRate);
@@ -93,21 +69,29 @@ static void transition(const char *name, Case c, bool expectMatched) {
     CHECK(fabs(lead - held) < 0.03, "the clock's lead is what is held (%.2f, %.2f s)", lead, held);
 
     SGMixAsk ask = {.left = SGMixRingLeft(), .right = SGMixRingRight(), .earliest = s.heard + SGMixRate, .exit = exit,
-                    .boundary = b + 5000, .end = s.read, .seconds = 8};
+                    .last = b, .first = b, .end = s.read, .seconds = 8};
     if (c.prior) ask.tempoOut = c.tempoA / 2, ask.tempoIn = c.tempoB, ask.barOut = a + (uint64_t)((c.firstA + 240 / c.tempoA) * SGMixRate), ask.barIn = b + (uint64_t)(c.firstB * SGMixRate);
     SGMixMade made;
     bool built = SGMixBuild(&ask, SGMixBufferLeft(), SGMixBufferRight(), &made);
     CHECK(built, "a mix of %.1f s, %s, %.2f into %.2f BPM, speed %.4f, from %.1f s before the end", made.frames / (double)SGMixRate,
           made.matched ? "matched" : "plain", made.tempoOut, made.tempoIn, made.speed, ((double)b - made.out) / SGMixRate);
     CHECK(made.matched == expectMatched, "matched as expected");
-    if (!made.matched) CHECK(fabs((double)made.out + made.frames - (double)b) < 5000 + 0.3 * SGMixRate, "a plain blend ends with the last song, as near as it is known");
+    double beatA = 60 / c.tempoA * SGMixRate, beatB = 60 / c.tempoB * SGMixRate;
+    if (!made.matched) CHECK(fabs((double)made.out - (double)exit) < beatA, "a plain blend starts where it was to, or as late as it fits");
     if (made.matched) {
-        double beatA = 60 / c.tempoA * SGMixRate, beatB = 60 / c.tempoB * SGMixRate;
+        // Where the next song's sound in the mix starts: it is taken back from the end.
+        double began = made.in + made.frames * (1 - (1 + 1 / made.speed) / 2);
         double offA = remainder((double)made.out - a - c.firstA * SGMixRate, 4 * beatA) / SGMixRate * 1000;
-        double offB = remainder((double)made.in - b - c.firstB * SGMixRate, 4 * beatB) / SGMixRate * 1000;
+        double offB = remainder(began - b - c.firstB * SGMixRate, 4 * beatB) / SGMixRate * 1000;
         CHECK(fabs(offA - offB) < 8, "bars meet within %.1f ms (%.1f, %.1f)", fabs(offA - offB), offA, offB);
         CHECK(fabs(made.speed - c.tempoB / c.tempoA) < 0.002, "the tempo is right");
-        CHECK(strength(SGMixBufferLeft(), beatB, c.tempoB, 6) > (c.messy ? 2 : 5), "the last song's beats fall on the next one's grid (%.0f)", strength(SGMixBufferLeft(), beatB, c.tempoB, 6));
+        double beats = strength(SGMixBufferLeft(), made.frames, beatA, made.speed);
+        CHECK(beats > (c.messy ? 2 : 5), "both songs' beats fall together through the mix (%.0f)", beats);
+    } else if (c.drumsB) {
+        double best = INFINITY;   // of the next song's beats in the middle, the one nearest a beat of the last song's
+        for (double at = b + c.firstB * SGMixRate - made.in; at < 0.7 * made.frames; at += beatB)
+            if (at >= 0.3 * made.frames) best = fmin(best, fabs(remainder(made.out + at - a - c.firstA * SGMixRate, beatA)));
+        CHECK(best / SGMixRate < 0.012, "a beat of both falls together in the middle (%.1f ms)", best / SGMixRate * 1000);
     }
     float most_ = 0;
     for (uint32_t i = 0; i < made.frames; i++) most_ = fmaxf(most_, fabsf(SGMixBufferLeft()[i]));
@@ -143,16 +127,28 @@ int main(void) {
     for (int i = 0; i < 50; i++) render(1024);
     CHECK(!memcmp(heard, stream, heardCount * sizeof(float)), "straight through with nothing to do");
 
-    // Read ahead, then nothing comes of it: every sample still plays.
-    SGMixReadAhead(0, handed, handed + 20 * SGMixRate);
-    for (int i = 0; i < 100; i++) render(1024);
+    // Read ahead, then nothing comes of it: every sample still plays. Less is ready than is asked for, and a stretch of
+    // the song is silent.
+    memset(stream + handed + 8 * SGMixRate + 100, 0, 1.3 * SGMixRate * sizeof(float));
+    most = 3000;
+    SGMixReadAhead(handed + 20 * SGMixRate, SGMixFastest);
+    for (int i = 0; i < 400; i++) render(1024);
     CHECK(SGMixRead().read - SGMixRead().heard > 5 * SGMixRate, "ahead by %.1f s", (SGMixRead().read - SGMixRead().heard) / (double)SGMixRate);
     SGMixStandDown();
     for (int i = 0; i < 2500; i++) render(777);
     CHECK(!memcmp(heard, stream, heardCount * sizeof(float)) && SGMixRead().read == SGMixRead().heard, "stood down: nothing lost, the lead drained");
+    most = UINT32_MAX;
+
+    // A lead that is to be kept is.
+    SGMixKeep(3 * SGMixRate);
+    for (int i = 0; i < 500; i++) render(1024);
+    CHECK(SGMixRead().read - SGMixRead().heard == 3 * SGMixRate, "a lead kept at %.2f s", (SGMixRead().read - SGMixRead().heard) / (double)SGMixRate);
+    CHECK(!memcmp(heard, stream, heardCount * sizeof(float)), "with nothing lost");
+    SGMixKeep(0);
+    for (int i = 0; i < 500; i++) render(1024);
 
     // A seek while ahead drops what is held.
-    SGMixReadAhead(0, handed, handed + 20 * SGMixRate);
+    SGMixReadAhead(handed + 20 * SGMixRate, SGMixFastest);
     for (int i = 0; i < 20; i++) render(1024);
     uint64_t was = SGMixRead().read, before = heardCount;
     SGMixFlush();
@@ -171,22 +167,26 @@ int main(void) {
     transition("96 into 100, with Spotify's analysis, half tempo", priors, true);
     Case far = {90, 125, 70, 0.4, 0.4, true, false, false};
     transition("too far apart", far, false);
+    Case wide = {104, 118, 70, 0.4, 0.25, true, false, false};
+    transition("104 into 118", wide, true);
+    Case slower = {126, 111, 70, 0.1, 0.6, true, false, true};
+    transition("a busy mix, 126 into 111", slower, true);
     Case none = {120, 120, 70, 0.3, 0, false, false, false};
     transition("no beat to follow", none, false);
 
-    // Nothing but silence after the last song: no mix is made into it.
-    uint64_t silent = handed;
-    song(silent, 40, 120, 0, 220, true, false);
-    memset(stream + silent + 40 * SGMixRate, 0, 20 * SGMixRate * sizeof(float));
-    length = silent + 60 * SGMixRate;
-    SGMixReadAhead(0, handed, silent + 40 * SGMixRate);
-    while (SGMixRead().heard < silent + 20 * SGMixRate) render(1024);
-    SGMixReadAhead(0, SGMixRead().heard, silent + 54 * SGMixRate);
-    while (SGMixRead().read < silent + 54 * SGMixRate) render(1024);
-    SGMixAsk ask = {.left = SGMixRingLeft(), .right = SGMixRingRight(), .earliest = SGMixRead().heard + SGMixRate, .exit = silent + 31 * SGMixRate,
-                    .boundary = silent + 40 * SGMixRate, .end = SGMixRead().read, .seconds = 8};
+    // A song that is all but silent for as long as was read of it: the last one fades out over that.
+    uint64_t quiet = handed;
+    song(stream + quiet, 40, 120, 0, 220, true, false);
+    for (uint64_t i = 40 * SGMixRate; i < 60 * SGMixRate; i++) stream[quiet + i] = (i & 1 ? 1e-6f : -1e-6f) * (i < 53 * SGMixRate ? 1 : 1e5f);
+    length = quiet + 60 * SGMixRate;
+    while (SGMixRead().heard < quiet + 25 * SGMixRate) render(1024);
+    SGMixReadAhead(quiet + 54 * SGMixRate, SGMixFastest);
+    while (SGMixRead().read < quiet + 54 * SGMixRate) render(1024);
+    SGMixAsk ask = {.left = SGMixRingLeft(), .right = SGMixRingRight(), .earliest = SGMixRead().heard + SGMixRate, .exit = quiet + 34 * SGMixRate,
+                    .last = quiet + 40 * SGMixRate, .first = quiet + 40 * SGMixRate, .end = SGMixRead().read, .seconds = 8};
     SGMixMade made;
-    CHECK(!SGMixBuild(&ask, SGMixBufferLeft(), SGMixBufferRight(), &made), "no mix into silence");
+    CHECK(SGMixBuild(&ask, SGMixBufferLeft(), SGMixBufferRight(), &made) && !made.matched && made.in == ask.first && fabs((double)made.out - (double)ask.exit) < SGMixRate / 2,
+          "a plain fade into one all but silent, within a beat of where it was to be");
     printf("%s\n", failures ? "FAILED" : "all passed");
     return failures != 0;
 }

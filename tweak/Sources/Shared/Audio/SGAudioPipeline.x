@@ -16,7 +16,7 @@ static UInt32 sourceChannels;
 static OSStatus (*originalSet)(AudioUnit, AudioUnitPropertyID, AudioUnitScope, AudioUnitElement, const void *, UInt32);
 static OSStatus (*originalStart)(AudioUnit);
 static OSStatus (*originalDispose)(AudioComponentInstance);
-static atomic_bool available;
+static atomic_bool available, steady;
 
 enum { rendering = 1, changing = 2 };
 static atomic_uint gate;
@@ -205,8 +205,19 @@ static void formatChanged(void *context, AudioUnit unit, AudioUnitPropertyID pro
     }
     endChange();
 }
+void SGAudioPipelineHoldSteady(bool on) { atomic_store(&steady, on); }
+// Playing already, with everything of the pipeline's in place.
+static bool playsWhole(AudioUnit unit) {
+    if (controlDepth || unit != atomic_load(&outputUnit)) return false;
+    pthread_mutex_lock(&controlLock);
+    bool whole = sourceProcessor && SGAudioPipelineTapped();
+    pthread_mutex_unlock(&controlLock);
+    UInt32 runs = 0, size = sizeof runs;
+    return whole && AudioUnitGetProperty(unit, kAudioOutputUnitProperty_IsRunning, kAudioUnitScope_Global, 0, &runs, &size) == noErr && runs;
+}
 static OSStatus start(AudioUnit unit) {
     if (inRender) return kAudioUnitErr_CannotDoInCurrentContext;
+    if (atomic_load(&steady) && playsWhole(unit)) return originalStart(unit);
     beginChange();
     if (remoteIO(unit)) {
         // A new RemoteIO can be driven by Spotify's own callback without MakeConnection.

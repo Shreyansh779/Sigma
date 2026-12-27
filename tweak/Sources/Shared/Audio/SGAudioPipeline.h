@@ -26,6 +26,9 @@ void SGAudioPipelineRequestRate(Float64 rate);
 bool SGAudioPipelineAvailable(void);
 bool SGAudioPipelineTapped(void);
 UInt32 SGAudioPipelineMaximumFrames(void);
+// While on, Spotify starting an output that already plays leaves it playing as it is: setting it up again costs a buffer
+// of sound. For sound held through a skip (Shared/AutoMix). Any thread.
+void SGAudioPipelineHoldSteady(bool on);
 // Input to speed/pitch: the mixer in unique sample-time chunks, then source-domain processing.
 OSStatus SGAudioPipelinePull(UInt32 frames, AudioBufferList *data, const AudioTimeStamp *time);
 typedef OSStatus (*SGAudioSourceProcessor)(void *context, UInt32 frames, AudioBufferList *data,

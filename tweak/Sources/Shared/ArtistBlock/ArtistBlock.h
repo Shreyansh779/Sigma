@@ -18,5 +18,7 @@ BOOL SGArtistBlocked(NSString *uri);
 NSArray<NSDictionary *> *SGArtistsOfTrack(id track);
 // ArtistSkip.x: the artists of the track playing now, empty before the player has reported one.
 NSArray<NSDictionary *> *SGPlayingArtists(void);
+// The blocked artist a track is skipped for, nil for none.
+NSDictionary *SGBlockedArtistOf(id track);
 
 UIViewController *SGArtistBlockSettingsPage(void);

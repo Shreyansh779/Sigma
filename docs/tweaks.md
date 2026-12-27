@@ -135,16 +135,20 @@ Shared:
                   has no equivalent packet bridge here.
     AutoMix/      the end of a song mixed into the start of the next (AutoMix.h lists its files; Mod Settings > Player >
                   AutoMix, spotifyglass.automix, off until switched on and read live). It sits in the source slot under
-                  Karaoke (SGPipelineSetMixRenderer) and never skips or seeks: from about 14 s before a mix it pulls
-                  Spotify's mixer ahead at up to 6x, past the change of track, so it needs no Premium and no flag. The mix
-                  is made whole off the main thread (SGMixBuild.m, plain C): both beats found in the sound, with
-                  Spotify's analysis narrowing the tempo and naming the bars where it answers, the ending song
-                  stretched to the next one's tempo when they are within 8%, bars lined up, the bass swapped halfway;
-                  else a plain blend of up to 5 s. Spotify names the next song at any time from
-                  its first frame being read to the last song's length being up, so nothing waits for it: the stream says
-                  where songs start, and SGAutoMixLeadOf (in SGSingLeadOf) puts the clock on what is heard. harness/automix/check.sh
-                  runs the engine and the mixer on made-up songs with any C compiler. AutoMixLabel.x says "Mixing" between
-                  the player's times while two songs sound together. "automix:" in the log.
+                  Karaoke (SGPipelineSetMixRenderer) and needs no Premium and no flag. The last seconds of a song are
+                  pulled from Spotify's mixer at up to 5x and held, then Spotify is asked for its next song about 3 s
+                  before the mix, so the title and the clock change as on a tap of Next. How early goes by how fast
+                  Spotify gives its sound, which is timed: with the screen off iOS plays more at once and that is slower,
+                  so the title comes up to 10 s before. Free without Spoof Premium pays a skip for each mix. The mix is
+                  made whole off the main thread (SGMixBuild.m): both beats found in the sound, with Spotify's analysis
+                  narrowing the tempo and naming the bars where it answers; within 15% both songs glide from the one's
+                  tempo to the other's, bars lined up, the bass swapped halfway; else a plain blend of up to 5 s with a
+                  beat of both together in its middle. Spotify fills what it has not decoded with zeros and does not say
+                  so, so the engine tells missing sound from a song's own silence by how it ends. SGAutoMixLeadOf (in
+                  SGSingLeadOf) puts the clock on what is heard. SGMixEngine.m, SGMixBuild.m and SGMixDriver.m (when to do
+                  what) are plain C: harness/automix/check.sh runs them on made-up songs, and against a stand-in for
+                  Spotify, with any C compiler. AutoMixLabel.x says "Mixing" between the player's times. "automix:" in the
+                  log.
     Sing/         Karaoke (Sing in the code and its keys), a song's vocals turned down while it plays (Sing.h lists
                   its files): the voice model Voice model chooses (spotifyglass.sing.model, read live: Best quality, the
                   default, is Mel-Band RoFormer, MIT, exported by Vitrine for the Neural Engine and palettized to 6 bits:

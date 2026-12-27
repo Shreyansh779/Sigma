@@ -1,4 +1,5 @@
-// "Mixing" under the player's bar, between the two times, while two songs sound together: where Apple Music says it.
+// "Mixing" under the player's bar, between the two times, from the next song's title to the end of the mix: where Apple
+// Music says it.
 // Both looks' players keep their times in one of these two units, so the label is drawn once, in the times' own font and
 // colour, and rides with the unit wherever the player moves it.
 //
