@@ -142,7 +142,8 @@ Shared:
                   stretched to the next one's tempo when they are within 8%, bars lined up, the bass swapped halfway;
                   else a plain blend of up to 5 s. Spotify reports the next song as its first frame is read, so its title
                   comes some 5 s before the mix; the clock has the lead taken off in SGSingLeadOf. harness/automix/check.sh
-                  runs the engine and the mixer on made-up songs with any C compiler. "automix:" in the log.
+                  runs the engine and the mixer on made-up songs with any C compiler. AutoMixLabel.x says "Mixing" between
+                  the player's times while two songs sound together. "automix:" in the log.
     Sing/         Karaoke (Sing in the code and its keys), a song's vocals turned down while it plays (Sing.h lists
                   its files): the voice model Voice model chooses (spotifyglass.sing.model, read live: Best quality, the
                   default, is Mel-Band RoFormer, MIT, exported by Vitrine for the Neural Engine and palettized to 6 bits:

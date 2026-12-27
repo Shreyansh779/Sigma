@@ -250,12 +250,24 @@ static void build(SGMixStatus status) {
     });
 }
 
+NSString *const SGAutoMixMixingNotification = @"spotifyglass.automix.mixing";
+static BOOL sg_mixing;
+
+BOOL SGAutoMixMixing(void) { return sg_mixing; }
+
+static void setMixing(BOOL mixing) {
+    if (mixing == sg_mixing) return;
+    sg_mixing = mixing;
+    [NSNotificationCenter.defaultCenter postNotificationName:SGAutoMixMixingNotification object:nil];
+}
+
 static NSTimer *sg_timer;
 
 static void tick(void) {
     SPTPlayerState *state = SGPlayerState();
     if (!SGHidden(SGKeyAutoMix)) {
         standDown(@"it was switched off");
+        setMixing(NO);
         [sg_timer invalidate];
         sg_timer = nil;
         return;
@@ -268,6 +280,8 @@ static void tick(void) {
     }
     // Paused, or playing on another device, nothing renders and everything waits as it is.
     SGMixStatus status = SGMixRead();
+    // A skip while paused leaves the engine as it was until it next renders, but the stage goes at once.
+    setMixing(status.mixing && sg_stage == StageArmed);
     if (!state.isPlaying || state.isPaused || CFAbsoluteTimeGetCurrent() - status.renderedAt > 1) {
         // Gone to another device: what is held would play first when it comes back.
         BOOL away = state.isPlaying && !state.isPaused && !state.isLoading && CFAbsoluteTimeGetCurrent() - status.renderedAt > 3;

@@ -6,6 +6,7 @@
 //     SGMixBuild.m        both songs' beats found and the mix made: tempo, bars, bass
 //     SGMixAnalysis.m     Spotify's analysis of a song: tempo, bars, where it winds down and where it gets going
 //     AutoMix.x           when to read ahead, for which songs, and Spotify's seeks and skips
+//     AutoMixLabel.x      "Mixing" under the player's bar
 //     AutoMixSettings.m   the page
 //
 // Reading ahead past a song's end, not skipping, is what gets the next song's start: Spotify goes from one to the next
@@ -25,6 +26,9 @@ double SGAutoMixSeconds(void);
 UIViewController *SGAutoMixSettingsPage(void);
 // What the last mix was, or why there was none, in a sentence; nil before the first. Main thread.
 NSString *SGAutoMixLast(void);
+// Whether two songs sound together now; the notification is posted as that changes. Main thread.
+BOOL SGAutoMixMixing(void);
+extern NSString *const SGAutoMixMixingNotification;
 
 // For SGSingLeadOf, from any thread: whether it was switched on this launch, the seconds held ahead for a line of
 // Spotify's clock that began at `at`, and when the last seek or skip dropped them.
