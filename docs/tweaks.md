@@ -270,8 +270,8 @@ Shared:
                   that holds the recording, found by its ISRC, SGMotionSongPlaylist, in the player and on the lock screen alike), kept as local files (SGMotionStore.m, a download that
                   fails on the way tried once more), on iOS 26 the lock screen's full-screen
                   artwork (LockScreenMotion.x). With Every song, a song with neither gets its still cover
-                  edge to edge, its top and bottom fading into their own colours darkened, a one-frame 3:4 clip drawn
-                  on the CPU only when the lock screen asks for it and kept per picture (SGCoverClip.m). A track whose
+                  filling the 3:4 picture, its sides cropped, a one-frame clip written only when the lock screen asks
+                  for it and kept per picture. A track whose
                   metadata names no Canvas has it asked of Spotify's Canvas service (MotionSources.m); each track is
                   looked up again when its Canvas comes in a later state, and the next track's clip is fetched ahead
                   (SGMotionFollower.m). The lock screen's clips are Sigma's own, fetched and cut by
