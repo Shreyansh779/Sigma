@@ -96,6 +96,9 @@ static void rim(UIView *surface) {
         mask.colors = @[(id)edge.CGColor, (id)side.CGColor, (id)side.CGColor, (id)edge.CGColor];
         mask.locations = @[@0, @0.2, @0.8, @1];
         border.mask = mask;
+        // A masked layer is drawn offscreen on every frame, and this one never changes: the drawing is kept.
+        border.shouldRasterize = YES;
+        border.rasterizationScale = UIScreen.mainScreen.scale;
         [surface.layer addSublayer:border];
         objc_setAssociatedObject(surface, &kRimKey, border, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }

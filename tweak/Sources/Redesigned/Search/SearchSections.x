@@ -145,19 +145,25 @@ static void measureSoon(void) {
     UICollectionViewCell *cell = (UICollectionViewCell *)self;
     UIView *content = cell.contentView;
     if (!isBrowseCell(content)) return %orig;
+    BOOL collapsed = objc_getAssociatedObject(cell, &kCollapsedKey) != nil;
+    if (collapsed && kindOf(content.subviews.firstObject.subviews.firstObject) == SGRSearchKindDrop) {
+        // Dropped already: Spotify would size the whole carousel again for an answer nobody takes.
+        UICollectionViewLayoutAttributes *dropped = [attributes copy];
+        dropped.size = CGSizeMake(attributes.size.width, 0);
+        return dropped;
+    }
     UICollectionViewLayoutAttributes *result = %orig;
 
     UIView *root = content.subviews.firstObject.subviews.firstObject;
     SGRSearchKind kind = kindOf(root);
-    BOOL collapsed = objc_getAssociatedObject(cell, &kCollapsedKey) != nil;
     if (kind == SGRSearchKindDrop) {
         collapse(cell, MAX(1, result.size.height));
         result.size = CGSizeMake(result.size.width, 0);
         if (!collapsed) {
             sg_changes++;
             measureSoon();
+            logOnce([@"dropped " stringByAppendingString:describe(root)]);
         }
-        logOnce([@"dropped " stringByAppendingString:describe(root)]);
     } else if (kind == SGRSearchKindKeep && collapsed) {
         // Cells are reused across kinds: one collapsed before holds a card now.
         expand(cell);

@@ -234,13 +234,18 @@ static CAGradientLayer *fill(CAShapeLayer *shape) {
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGRect bounds = self.bounds;
-    _content.frame = bounds;
     _lyricsBlur.frame = bounds;
-    _backFill.frame = bounds;
-    _frontFill.frame = bounds;
-    _backShape.frame = bounds;
-    _frontShape.frame = bounds;
-    _crestFade.frame = bounds;
+    // From the crest fade's clear end down: nothing above it shows, and each of these is drawn offscreen on every frame.
+    CGFloat baseline = _baseline > 0 ? _baseline : bounds.size.height;
+    CGFloat screen = _screenHeight > 0 ? _screenHeight : bounds.size.height;
+    CGFloat top = MAX(0, floor(baseline - screen * kFadeTop));
+    _content.frame = CGRectMake(0, top, bounds.size.width, MAX(0, bounds.size.height - top));
+    CGRect strip = _content.bounds;
+    _backFill.frame = strip;
+    _frontFill.frame = strip;
+    _backShape.frame = strip;
+    _frontShape.frame = strip;
+    _crestFade.frame = strip;
     [self draw];
 }
 
@@ -421,18 +426,18 @@ static void shape(CAShapeLayer *layer, const float *bands, CGFloat width, CGFloa
 }
 
 - (void)draw {
-    CGRect bounds = self.bounds;
-    if (bounds.size.width <= 0 || bounds.size.height <= 0) return;
-    CGFloat baseline = _baseline > 0 ? _baseline : bounds.size.height;
-    CGFloat screen = _screenHeight > 0 ? _screenHeight : bounds.size.height;
-    CGFloat foot = MAX(baseline, bounds.size.height), rest = round(screen * kRestHeight);
+    CGSize size = _content.bounds.size;
+    if (size.width <= 0 || size.height <= 0) return;
+    CGFloat height = self.bounds.size.height, baseline = (_baseline > 0 ? _baseline : height) - _content.frame.origin.y;
+    CGFloat screen = _screenHeight > 0 ? _screenHeight : height;
+    CGFloat foot = MAX(baseline, size.height), rest = round(screen * kRestHeight);
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    shape(_backShape, _back, bounds.size.width, baseline, foot, screen * kBackHeight, rest * 1.5);
-    shape(_frontShape, _front, bounds.size.width, baseline, foot, screen * kFrontHeight, rest);
+    shape(_backShape, _back, size.width, baseline, foot, screen * kBackHeight, rest * 1.5);
+    shape(_frontShape, _front, size.width, baseline, foot, screen * kFrontHeight, rest);
     _frontFill.opacity = kPulseFloor + (1 - kPulseFloor) * _pulse;
-    _crestFade.startPoint = CGPointMake(0.5, (baseline - screen * kFadeTop) / bounds.size.height);
-    _crestFade.endPoint = CGPointMake(0.5, (baseline - screen * kFadeFoot) / bounds.size.height);
+    _crestFade.startPoint = CGPointMake(0.5, (baseline - screen * kFadeTop) / size.height);
+    _crestFade.endPoint = CGPointMake(0.5, (baseline - screen * kFadeFoot) / size.height);
     [CATransaction commit];
 }
 

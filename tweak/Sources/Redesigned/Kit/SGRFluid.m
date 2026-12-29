@@ -22,6 +22,10 @@ static const float kOverOpacity = 0.7;
 // The shade over the bottom of the visible rect, where the controls are. Light: the ceiling already keeps the
 // text's contrast, and 0.55 left the lower half of a dark cover black (issue #100).
 static const CGFloat kShadeFrom = 0.45, kShadeAlpha = 0.3;
+// The field is drawn at one pixel for this many points and scaled up. One pixel of the blurred cover is some 14 pt
+// wide on screen, so nothing is lost, and the six layers blended over each other on every frame cover a bitmap of
+// about 100 by 420 rather than the whole screen six times.
+static const CGFloat kCanvasStep = 4;
 
 NSNotificationName const SGRFluidSettingsDidChangeNotification = @"spotifyglass.redesign.fluidSettingsDidChange";
 
@@ -107,6 +111,7 @@ static UIImage *blurred(UIImage *image, BOOL contrast, CGFloat radius, CGFloat s
 }
 
 @implementation SGRFluidLayer {
+    CALayer *_canvas;   // holds the copies and the shade
     CALayer *_copies[kCopies];
     CAGradientLayer *_shade;
     UIImage *_source;
@@ -120,16 +125,20 @@ static UIImage *blurred(UIImage *image, BOOL contrast, CGFloat radius, CGFloat s
 - (instancetype)init {
     if (!(self = [super init])) return nil;
     self.masksToBounds = YES;
-    self.backgroundColor = UIColor.blackColor.CGColor;
+    _canvas = [CALayer layer];
+    _canvas.backgroundColor = UIColor.blackColor.CGColor;
+    _canvas.shouldRasterize = YES;
+    _canvas.rasterizationScale = 1 / kCanvasStep;
+    [self addSublayer:_canvas];
     for (int i = 0; i < kCopies; i++) {
         _copies[i] = [CALayer layer];
         _copies[i].contentsGravity = kCAGravityResizeAspectFill;
-        [self addSublayer:_copies[i]];
+        [_canvas addSublayer:_copies[i]];
     }
     [self applyWarp];
     _shade = [CAGradientLayer layer];
     _shade.colors = @[(id)[UIColor colorWithWhite:0 alpha:0].CGColor, (id)[UIColor colorWithWhite:0 alpha:kShadeAlpha].CGColor];
-    [self addSublayer:_shade];
+    [_canvas addSublayer:_shade];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(contrastChanged)
         name:UIAccessibilityDarkerSystemColorsStatusDidChangeNotification object:nil];
     // Posted on the main thread by the Player page's sliders, so the change applies at once.
@@ -188,10 +197,13 @@ static UIImage *blurred(UIImage *image, BOOL contrast, CGFloat radius, CGFloat s
     [super layoutSublayers];
     CGRect bounds = self.bounds;
     CGRect visible = CGRectIsEmpty(_visibleRect) ? bounds : _visibleRect;
-    CGFloat total = MAX(1, bounds.size.height);
+    // Whole pixels of its bitmap, the last ones running past the edge (masksToBounds) rather than ending inside it.
+    CGRect canvas = CGRectMake(0, 0, ceil(bounds.size.width / kCanvasStep) * kCanvasStep, ceil(bounds.size.height / kCanvasStep) * kCanvasStep);
+    CGFloat total = MAX(1, canvas.size.height);
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    _shade.frame = bounds;
+    _canvas.frame = canvas;
+    _shade.frame = canvas;
     _shade.locations = @[@(MIN(1, (CGRectGetMinY(visible) + visible.size.height * kShadeFrom) / total)),
                          @(MIN(1, CGRectGetMaxY(visible) / total))];
     if (!CGRectEqualToRect(visible, _laidOutFor) && visible.size.width >= 1) {

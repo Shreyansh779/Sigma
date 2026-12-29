@@ -579,7 +579,8 @@ static UIView *layoutIn(UIView *root) {
 - (void)viewDidLayoutSubviews {
     %orig;
     UIView *layout = layoutIn(((UIViewController *)self).viewIfLoaded);
-    if (layout) applyHeader(layout);
+    // One already waiting to be laid out takes it on its own pass, later in this same one.
+    if (layout && !layout.layer.needsLayout) applyHeader(layout);
 }
 
 // What the page's model says changes without a layout pass of the header's: the saves count comes in after the

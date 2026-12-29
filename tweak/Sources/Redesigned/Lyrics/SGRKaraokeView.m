@@ -49,6 +49,9 @@ static char kExtrasGlassKey;
 static const NSTimeInterval kRestyleFade = 0.3;   // the lines crossfading to a new style
 static const NSTimeInterval kBrowseHold = 3;   // after scrolling by hand, how long until it follows the song again
 static const double kFloatMinMs = 700, kFloatLeadMs = 80;   // a short word still floats up this slowly
+// How far along its float (floatAt:'s x) a word is put all the way up: a hundredth of a point is left by then,
+// which nobody sees and which kept every frame of the next five seconds drawing.
+static const double kLanded = 8;
 // A word held this long starts to glow, and one held kGlowFullMs glows fully. The glow grows over the
 // word and fades over kGlowFadeMs after it.
 static const double kGlowFromMs = 900, kGlowFullMs = 2400, kGlowFadeMs = 450;
@@ -97,6 +100,8 @@ static const double kBreakSlack = 0.03;
 static const CFTimeInterval kStillFor = 0.1;
 // How long nothing on the page moves before the display link is paused (see calmDown).
 static const CFTimeInterval kCalmAfter = 1.5;
+// How far ahead in the song a change of lines wakes a paused link: past two of its looks at double speed.
+static const double kWakeLeadMs = 500;
 
 @interface CAFilter : NSObject
 + (instancetype)filterWithType:(NSString *)type;
@@ -157,6 +162,7 @@ static UILabel *wordLabel(NSString *text, UIFont *font, UIColor *color, CGRect f
 // riseEnd, which are the word's own times until the sweep says otherwise.
 @property (nonatomic) BOOL whole;
 @property (nonatomic) double riseStart, riseEnd;
+@property (nonatomic, readonly) double restsAt;   // when it stops moving, in ms of the song
 - (void)fillTo:(CGFloat)cursor;
 - (void)floatAt:(double)ms;
 - (void)settle;   // land and unglow at once
@@ -225,9 +231,6 @@ static UIView *lettersOf(NSArray<NSString *> *letters, NSArray<NSNumber *> *xs, 
         [self addSubview:wordLabel(word.text, font, [UIColor colorWithWhite:1 alpha:kDimAlpha], self.bounds, rightToLeft)];
         _lit = wordLabel(word.text, font, UIColor.whiteColor, self.bounds, rightToLeft);
     }
-    // Hidden until the line is sung: a masked layer is drawn offscreen every frame even when the
-    // mask leaves nothing of it, and a song has hundreds of words waiting their turn.
-    _lit.hidden = YES;
     [self addSubview:_lit];
 
     CGFloat width = self.bounds.size.width + kFillEdge;
@@ -260,18 +263,33 @@ static UIView *lettersOf(NSArray<NSString *> *letters, NSArray<NSNumber *> *xs, 
     [CATransaction setDisableActions:YES];
     _fill.frame = CGRectMake(left, -height / 2, width + kFillEdge, height * 2);
     [CATransaction commit];
+    [self trimMask];
+}
+
+// A masked layer is drawn offscreen every frame even when the mask leaves nothing of it, or all of it, and a song
+// has hundreds of words waiting their turn. One the sweep has not reached is hidden, and one it has left behind
+// goes without its mask, once the glow the mask cuts has faded.
+- (void)trimMask {
+    BOOL sung = _filled == self.bounds.size.width + kFillEdge / 2 && _glow == 0;
+    _lit.hidden = _filled == -kFillEdge / 2;
+    if ((_lit.layer.mask == nil) != sung) _lit.layer.mask = sung ? nil : _fill;
 }
 
 // Rises like a critically damped spring let go as the word starts: no jolt, a long soft landing.
 // x = 5 at the end of the word is 96 % of the way up.
 - (void)floatAt:(double)ms {
     double x = MAX(0, ms - _riseStart + kFloatLeadMs) / MAX(_riseEnd - _riseStart, kFloatMinMs) * 5;
-    CGFloat lift = kLift * (1 - (1 + x) * exp(-x));
+    CGFloat lift = x < kLanded ? kLift * (1 - (1 + x) * exp(-x)) : kLift;
     [self glowAt:ms];
     [self waveAt:ms];
     if (lift == _lift) return;
     _lift = lift;
     self.transform = CGAffineTransformMakeTranslation(0, -lift);
+}
+
+// Up from its float, which is after its sweep has ended and, for a held word, its glow has faded.
+- (double)restsAt {
+    return _riseStart - kFloatLeadMs + MAX(_riseEnd - _riseStart, kFloatMinMs) * kLanded / 5;
 }
 
 // How strongly a held word glows and waves: from a quarter for the shortest that does, to all of it.
@@ -301,6 +319,7 @@ static double heldStrength(double held) {
     layer.shadowRadius = kGlowRadius * (0.5 + glow / 2) * (0.75 + sgr_glowScale / 4);
     layer.shadowOpacity = MIN(1, kGlowOpacity * glow * sgr_glowScale);
     [CATransaction commit];
+    [self trimMask];
 }
 
 // Each letter comes up on a smoothstep as the sweep nears it and stays up while the word is held, so a
@@ -794,6 +813,7 @@ static double secant(SGSweepKnot *knots, NSUInteger i) {
 - (instancetype)initWithLine:(SGKaraokeLine *)line width:(CGFloat)width style:(SGRKaraokeStyle *)style under:(SGRKaraokeLineView *)under
                      blurred:(BOOL)blurred sweepsEstimates:(BOOL)sweepsEstimates;
 - (void)showTime:(double)ms;
+@property (nonatomic, readonly) double restsAt;   // when the last of its words does, the backing's among them
 // Every word lit and left so, for lyrics with no timing: nothing is sung, so nothing is dim.
 - (void)showPlain;
 - (void)markMeaning:(NSArray<SGLyricsMeaning *> *)meanings;
@@ -872,6 +892,8 @@ static double wholeFrom(SGKaraokeLine *run, BOOL sweepsEstimates) {
         _backing.frame = CGRectMake(0, layout.backingTop, width, _backing.bounds.size.height);
         [self addSubview:_backing];
     }
+    _restsAt = _backing.restsAt;
+    for (SGRKaraokeWordView *word in _words) _restsAt = MAX(_restsAt, word.restsAt);
     NSMutableArray<NSString *> *asides = [NSMutableArray array];
     if (_translation.text.length) [asides addObject:_translation.text];
     if (_romanised.text.length) [asides addObject:_romanised.text];
@@ -943,7 +965,6 @@ static const NSUInteger kLinesPerFrame = 4;
             [word.layer removeAllAnimations];
             [word.lit.layer removeAllAnimations];
             word.lit.alpha = 1;
-            word.lit.hidden = NO;
             [word fillTo:word.whole ? CGFLOAT_MAX : -CGFLOAT_MAX];
             [word settle];
             if (word.whole) [whole addObject:word];
@@ -970,7 +991,6 @@ static const NSUInteger kLinesPerFrame = 4;
         for (SGRKaraokeWordView *word in self->_words) {
             [word fillTo:-CGFLOAT_MAX];
             [word unglow];
-            word.lit.hidden = YES;
             word.lit.alpha = 1;
         }
     }];
@@ -984,7 +1004,6 @@ static const NSUInteger kLinesPerFrame = 4;
 - (void)showPlain {
     self.accessibilityTraits = UIAccessibilityTraitStaticText;
     for (SGRKaraokeWordView *word in _words) {
-        word.lit.hidden = NO;
         word.lit.alpha = 1;
         [word fillTo:CGFLOAT_MAX];
     }
@@ -1295,6 +1314,7 @@ typedef struct {
     CADisplayLink *_link;
     NSTimer *_poll;              // looking a few times a second while the link is paused, nothing on the page moving
     CFTimeInterval _stirredAt;   // when something last set the page moving
+    CFTimeInterval _movedAt;     // when the song last had something on it to move (movesAt:)
     NSString *_track;
     NSArray<SGKaraokeLine *> *_lines;
     // The song is placed from its lines' heights alone; views exist for the lines in and near sight.
@@ -1701,9 +1721,9 @@ typedef struct {
     return _link && !_link.paused ? _link.targetTimestamp : CACurrentMediaTime();
 }
 
-// Nothing on the page moves (paused, plain text at rest): the link is paused rather than slowed, because a link
-// asking for a low rate, even uncapped, holds the player's 120 Hz animations back (see scheduleLink). A timer,
-// which asks the display for nothing, still watches the track, its lines and the clock five times a second.
+// Nothing on the page moves (paused, plain text at rest, a line sung out): the link is paused rather than slowed,
+// because a link asking for a low rate, even uncapped, holds the player's 120 Hz animations back (see scheduleLink).
+// A timer, which asks the display for nothing, still watches the track, its lines and the clock five times a second.
 - (void)calmDown {
     _link.paused = YES;
     __weak typeof(self) weakSelf = self;
@@ -1725,13 +1745,13 @@ typedef struct {
     [self stir];
 }
 
-// A seek while paused, from Spotify's own scrubber: a report that moves the position. One that leaves it
-// where it was lets the link stay calm.
+// A seek, from Spotify's own scrubber: a report that moves the position or, while it plays, puts it away from where
+// the clock has got to. Any other lets the link stay calm.
 - (void)playerStateDidReport:(SPTPlayerState *)state {
     if (_plain) return;
     NSInteger ms = _sample ? [self positionMs]
                            : (NSInteger)((state.isPaused ? state.positionAsOfTimestamp : state.position) * 1000) - SGKaraokeDelayMs();
-    if (ms != _reported) [self stir];
+    if (_stillSince ? ms != _reported : fabs(ms - _clock - (CACurrentMediaTime() - _clockTime) * 1000) > kClockSnapMs) [self stir];
 }
 
 - (void)playerTransitionChanged:(NSNotification *)note {
@@ -1902,8 +1922,10 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
     _breakCount = 0;
     _hasSpoken = _hasTranslation = _untranslated = NO;
     _plain = SGKaraokeLinesTiming(_lines) == SGKaraokeTimingNone;
-    if (!_sample) SGLyricsSyncSavedTranslation(_track, SGLyricsGeminiLanguage(), _lines);
-    _foreign = inAnotherLanguage(_lines, SGLyricsGeminiLanguage());
+    if (!_sample) {
+        SGLyricsSyncSavedTranslation(_track, SGLyricsGeminiLanguage(), _lines);
+        [self askLanguage];
+    }
     NSInteger sungTo = 0;   // the top of the song counts as where the singing before the first line ends
     for (NSUInteger i = 0; i < count; i++) {
         SGKaraokeLine *line = _lines[i];
@@ -1916,6 +1938,20 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
     }
     [self offerExtras];
     [self askMeanings];
+}
+
+// A run of the recognizer for every line, so off the main thread: a translator is offered a moment after the lines.
+- (void)askLanguage {
+    NSArray<SGKaraokeLine *> *lines = _lines;
+    NSString *language = SGLyricsGeminiLanguage();
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        BOOL foreign = inAnotherLanguage(lines, language);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (lines != self->_lines || foreign == self->_foreign) return;
+            self->_foreign = foreign;
+            [self offerExtras];
+        });
+    });
 }
 
 // Measures the song for the width and, once that is in, places it; Spotify's own lines stay in view
@@ -2005,11 +2041,12 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
 // The button shows only for a song with a pronunciation or a translation to show, and its menu only
 // what the song has: a switch for each, reading what tapping it will do.
 - (void)offerExtras {
-    NSString *language = SGLyricsGeminiLanguage();
-    BOOL gemini = SGGeminiKeySet(), onDevice = SGOnDeviceTranslation.translationAvailable;
-    BOOL intelligence = [SGOnDeviceTranslation appleIntelligenceAvailable:language];
-    // A translator is offered only for a song in another language than the one it would translate into.
-    BOOL translatable = (_foreign || SGHidden(SGKeyLyricsTranslateEverySong)) && _untranslated && (gemini || onDevice || intelligence);
+    // A translator is offered only for a song in another language than the one it would translate into, and only then
+    // asked for: Gemini's key is in the Keychain, and Apple Intelligence's answer needs its model.
+    BOOL wanted = _lines && !_sample && (_foreign || SGHidden(SGKeyLyricsTranslateEverySong)) && _untranslated;
+    BOOL gemini = wanted && SGGeminiKeySet(), onDevice = wanted && SGOnDeviceTranslation.translationAvailable;
+    BOOL intelligence = wanted && [SGOnDeviceTranslation appleIntelligenceAvailable:SGLyricsGeminiLanguage()];
+    BOOL translatable = gemini || onDevice || intelligence;
     BOOL offered = _lines && !_sample && (_hasSpoken || _hasTranslation || translatable);
     if (!offered) {
         _extrasBox.hidden = YES;
@@ -2414,15 +2451,13 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
         _seekAt = 0;
     }
     BOOL running = raw != _reported;   // a paused player reports the same position every frame
-    if (running) {
-        _stillSince = 0;
-        [self stir];
-    }
+    if (running) _stillSince = 0;
     else if (!_stillSince) _stillSince = shown;
     double reported = raw + (running ? (shown - CACurrentMediaTime()) * 1000 : 0);
     double predicted = _clock + (running ? (shown - _clockTime) * 1000 : 0);
     double error = reported - predicted;
-    _clock = raw < 0 || fabs(error) > kClockSnapMs ? reported : predicted + error * kClockPull;
+    // While the link is paused nothing moves that a small jump could show in, so the reading is taken as it is.
+    _clock = raw < 0 || _link.paused || fabs(error) > kClockSnapMs ? reported : predicted + error * kClockPull;
     _reported = raw;
     _clockTime = shown;
     return _clock;
@@ -2432,12 +2467,13 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
     // A paused clock and a page at rest draw nothing new: once what was last set moving has finished, a few
     // looks a second still watch the track, its lines and the clock, and whatever moves stirs the link back.
     if (_seekAt || _scroll.isTracking || _scroll.isDecelerating) [self stir];
-    else if (_link && !_link.paused && [self frameTime] - _stirredAt > kCalmAfter) [self calmDown];
+    else if (_link && !_link.paused && [self frameTime] - _stirredAt > kCalmAfter && [self frameTime] - _movedAt > kStillFor) [self calmDown];
     NSString *track = _sample ? @"sample" : SGKaraokePlayingTrack();
     if (!(track == _track || [track isEqualToString:_track])) {
         SGLog(@"karaoke: page shows track %@, lyrics %@", track, [self linesFor:track] ? @"captured" : @"not captured yet");
         _track = track;
         _lines = nil;
+        _foreign = NO;
         _passedOver = nil;
         _builtWidth = 0;
         [self creditTo:nil];
@@ -2493,7 +2529,23 @@ static BOOL anyUntranslated(NSArray<SGKaraokeLine *> *lines) {
     double now = [self clockMs];
     [self arrangeAt:now glide:_sample != nil];   // the preview coming round glides back to its first line
     for (NSUInteger i = 0; i < _sungCount; i++) [_shown[@(_sung[i])] showTime:now];
-    if (_dots.superview) [_dots showTime:now running:!_stillSince || [self frameTime] - _stillSince < kStillFor at:[self frameTime]];
+    BOOL running = !_stillSince || [self frameTime] - _stillSince < kStillFor;
+    if (_dots.superview) [_dots showTime:now running:running at:[self frameTime]];
+    if (!running || ![self movesAt:now]) return;
+    _movedAt = [self frameTime];
+    if (_link.paused) [self stir];   // last: until its next frame the link's time is the one it was paused at
+}
+
+// Whether the song moves anything at `now`: a sung word still on its way, or lines about to change, which the looks
+// of a paused link would come late to. The preview never rests: nothing tells ahead that it is about to start over.
+- (BOOL)movesAt:(double)now {
+    if (_sample) return YES;
+    for (NSUInteger i = 0; i < _sungCount; i++) {
+        if (now < _shown[@(_sung[i])].restsAt) return YES;
+    }
+    NSInteger sung[kMostSung], focus, openBreak;
+    NSUInteger count = [self sungAt:now + kWakeLeadMs into:sung focus:&focus openBreak:&openBreak];
+    return focus != _focus || openBreak != _openBreak || count != _sungCount || memcmp(sung, _sung, count * sizeof(NSInteger));
 }
 
 // What is sung at `now` lit and the stack arranged around it; a jump of more than a couple of lines is

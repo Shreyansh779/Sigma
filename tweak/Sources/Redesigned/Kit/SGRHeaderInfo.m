@@ -88,6 +88,9 @@ static const CGFloat kLogoWidthShare = 0.8, kLogoMaxHeight = 64;
     NSHashTable<UIImageView *> *_watchedFaces;
     CGFloat _faceSide;
     BOOL _facesQueued, _creatorDrawn;
+    // contentHeightForWidth:'s last answer, asked for several times on every step of a header's collapse. Dropped
+    // (-1) where the text, the title's picture or the letters' weight changes, which is all it depends on.
+    CGFloat _measuredWidth, _measuredHeight;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -125,7 +128,13 @@ static const CGFloat kLogoWidthShare = 0.8, kLogoMaxHeight = 64;
     [self addSubview:_faces];
     _faceViews = [NSMutableArray array];
     _faceImages = @[];
+    _measuredWidth = -1;
     return self;
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+    [super traitCollectionDidChange:previous];
+    _measuredWidth = -1;
 }
 
 // Touches only for the buttons and, where there is one, the creator line: the rest of the text lets a
@@ -150,6 +159,7 @@ static const CGFloat kLogoWidthShare = 0.8, kLogoMaxHeight = 64;
         [self addSubview:_logo];
     }
     _titleImage = image;
+    _measuredWidth = -1;
     _title.accessibilityElementsHidden = image != nil;
     if (image) {
         if (!_logo.image) [UIView performWithoutAnimation:^{ self->_logo.frame = self->_title.frame; }];
@@ -196,7 +206,10 @@ static const CGFloat kLogoWidthShare = 0.8, kLogoMaxHeight = 64;
     changed |= setText(_creator, creator);
     changed |= setText(_length, length);
     changed |= setText(_about, about);
-    if (changed) [self setNeedsLayout];
+    if (changed) {
+        _measuredWidth = -1;
+        [self setNeedsLayout];
+    }
     return changed;
 }
 
@@ -385,6 +398,7 @@ static const CGFloat kLogoWidthShare = 0.8, kLogoMaxHeight = 64;
 }
 
 - (CGFloat)contentHeightForWidth:(CGFloat)width {
+    if (width == _measuredWidth) return _measuredHeight;
     CGFloat text = MAX(0, width - 2 * kSide), height = 0;
     UILabel *previous = nil;
     for (UILabel *label in @[_title, _creator, _length]) {
@@ -396,6 +410,8 @@ static const CGFloat kLogoWidthShare = 0.8, kLogoMaxHeight = 64;
     if (previous) height += kRowAbove;
     height += SGRActionHeight;
     if (!_about.hidden) height += kAboutAbove + ceil([_about sizeThatFits:CGSizeMake(text, CGFLOAT_MAX)].height);
+    _measuredWidth = width;
+    _measuredHeight = height;
     return height;
 }
 
