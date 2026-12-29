@@ -201,6 +201,7 @@ static BOOL indicatorOn(UIView *button, BOOL *found) {
     [self addTarget:self action:@selector(sgr_down) forControlEvents:UIControlEventTouchDown];
     [self addTarget:self action:@selector(sgr_up) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
     [self addTarget:self action:@selector(sgr_tap) forControlEvents:UIControlEventTouchUpInside];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(sgr_readAgain) name:UIApplicationWillEnterForegroundNotification object:nil];
     return self;
 }
 
@@ -220,9 +221,13 @@ static BOOL indicatorOn(UIView *button, BOOL *found) {
 
 - (void)didMoveToWindow {
     [super didMoveToWindow];
+    [self sgr_readAgain];
+}
+
+- (void)sgr_readAgain {
     if (!_download && _stateShown < 0 && !self.readState) return;
-    // Read again on the way in -- the state may have moved on while the page was away -- and not at all
-    // while out of the window.
+    // Read again on the way in -- the state may have moved on while the page or Spotify was away -- and not
+    // at all while out of the window.
     if (self.window && self.source) [self feedFrom:self.source];
     else [self sgr_followDownload:0];
 }
@@ -317,9 +322,11 @@ static BOOL indicatorOn(UIView *button, BOOL *found) {
             [timer invalidate];
             return;
         }
-        // The window stays set on a locked phone or in the background, where nobody sees the glyph.
-        if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
-        [button feedFrom:button.source];
+        // The window stays set on a locked phone or in the background, where nobody sees the glyph:
+        // sgr_readAgain follows it again from there.
+        UIApplicationState state = UIApplication.sharedApplication.applicationState;
+        if (state == UIApplicationStateBackground) [button sgr_followDownload:0];
+        else if (state == UIApplicationStateActive) [button feedFrom:button.source];
     }];
     _downloadTimer.tolerance = interval * 0.2;
 }

@@ -9,9 +9,9 @@ public final class SGLiveActivityBridge: NSObject {
     private static let log = Logger(subsystem: "spotifyglass", category: "live activity")
     // Under ActivityKit's 4096, with room for its own wrapping.
     private static let maxStateBytes = 3800
-    // Each state is stale this long after it is sent: three times LiveActivity.x's kRefresh, which sends
+    // Each state is stale this long after it is sent: three times LiveActivity.x's kRefreshBehind, which sends
     // even an unchanged card again, so only a card Spotify can no longer feed goes stale.
-    private static let staleAfter: TimeInterval = 60
+    private static let staleAfter: TimeInterval = 900
 
     private typealias State = SGLyricsAttributes.ContentState
 

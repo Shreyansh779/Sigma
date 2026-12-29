@@ -389,7 +389,7 @@ static UIFont *tabular(UIFont *font) {
     UIView *_intro;
     UIView *_credits;
     UITextView *_creditsText;
-    NSTimer *_ticker;
+    SGPageTimer *_ticker;
 }
 
 - (instancetype)init {
@@ -458,14 +458,13 @@ static UIFont *tabular(UIFont *font) {
     // A choice, a file or the GraphicEQ text may have changed on the page this one opened.
     [self readState];
     [self.tableView reloadData];
-    // A canceled back swipe appears the page again without it ever disappearing, so the old timer goes first.
-    [_ticker invalidate];
-    _ticker = [NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(tick) userInfo:nil repeats:YES];
+    // A canceled back swipe appears the page again without it ever disappearing, and the new timer takes the old one's place.
+    __weak typeof(self) weakSelf = self;
+    _ticker = [SGPageTimer every:1 inMode:NSDefaultRunLoopMode do:^{ [weakSelf tick]; }];
 }
 
 - (void)viewDidDisappear:(BOOL)animated {
     [super viewDidDisappear:animated];
-    [_ticker invalidate];
     _ticker = nil;
 }
 

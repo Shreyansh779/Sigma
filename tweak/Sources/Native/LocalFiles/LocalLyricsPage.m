@@ -3,6 +3,7 @@
 // in the middle. Read four times a second from the player's state, which is plenty for lines; the clock
 // stops when the page goes. A new track while it is open brings its lines, or says it has none.
 #import "Core/SGCore.h"
+#import "Settings/SGPage.h"
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/LocalFiles/LocalLyrics.h"
 #import "Shared/Player/PlayerState.h"
@@ -21,7 +22,7 @@ static const CGFloat kCurrentScale = 1.06, kOtherAlpha = 0.5;
     UILabel *_title, *_artist, *_status;
     UIScrollView *_scroll;
     UIStackView *_stack;
-    NSTimer *_timer;
+    SGPageTimer *_timer;
     NSString *_uri;
     NSArray<SGKaraokeLine *> *_lines;
     NSArray<UILabel *> *_labels;
@@ -122,16 +123,13 @@ static UILabel *label(UIFontTextStyle style, UIFontWeight weight, CGFloat size, 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [self tick];
-    [_timer invalidate];
     __weak typeof(self) weakSelf = self;
-    _timer = [NSTimer timerWithTimeInterval:kTick repeats:YES block:^(NSTimer *timer) { [weakSelf tick]; }];
     // Common modes, so the line still moves on while the lines are dragged.
-    [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
+    _timer = [SGPageTimer every:kTick inMode:NSRunLoopCommonModes do:^{ [weakSelf tick]; }];
 }
 
 - (void)viewDidDisappear:(BOOL)animated {
     [super viewDidDisappear:animated];
-    [_timer invalidate];
     _timer = nil;
 }
 

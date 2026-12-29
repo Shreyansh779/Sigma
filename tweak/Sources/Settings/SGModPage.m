@@ -546,7 +546,7 @@ static void showWaiting(UITableViewCell *cell, BOOL waiting, NSString *switchTit
     NSArray<NSArray<SGModRow *> *> *_shown;   // each section's rows that show now (SGModRow.visible)
     UIView *_intro;
     UIView *_footer;
-    NSTimer *_ticker;
+    SGPageTimer *_ticker;
     BOOL _live;
     NSIndexPath *_nudgeAfterScroll;   // the switch a waiting row's tap is scrolling to
 }
@@ -748,9 +748,9 @@ static void showWaiting(UITableViewCell *cell, BOOL waiting, NSString *switchTit
     if (!_live) return;
     // The counters climb while the page is open; the labels are written straight into the cells so
     // that a reload never lands under a switch being dragged. A canceled back swipe appears the
-    // page again without it ever disappearing, so the old timer goes first.
-    [_ticker invalidate];
-    _ticker = [NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(tick) userInfo:nil repeats:YES];
+    // page again without it ever disappearing, and the new timer takes the old one's place.
+    __weak SGModPage *weakSelf = self;
+    _ticker = [SGPageTimer every:1 inMode:NSDefaultRunLoopMode do:^{ [weakSelf tick]; }];
 }
 
 // Each second: the rows that come and go by themselves, then every value, slider and menu in view.
@@ -771,7 +771,6 @@ static void showWaiting(UITableViewCell *cell, BOOL waiting, NSString *switchTit
 
 - (void)viewDidDisappear:(BOOL)animated {
     [super viewDidDisappear:animated];
-    [_ticker invalidate];
     _ticker = nil;
 }
 

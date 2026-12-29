@@ -255,7 +255,7 @@ Shared:
                   volume), and puts the gain back a second after the pause. Spotify's own timer, from the player's
                   ⋯ menu, fades by the same choice and gain (SpotifySleepTimer.m): the core reports it in the player's
                   state (SPTPlayerState's sleepTimer: type 1 at a timestamp, 2 at the end of the track), checked four
-                  times a second while Spotify plays; Spotify pauses, the gain is held down from its end until that
+                  times a second while one is set, every 5 s while its time is far off; Spotify pauses, the gain is held down from its end until that
                   pause and back a second later, at once on a cancel or a later time. It stands aside while the mod's
                   own timer runs and while Spotify's own Fade out flag (its DuckHandlerImpl's duck) is forced on.
                   The gain is tested in the simulator against harness/speed/
@@ -323,7 +323,8 @@ Shared:
                   in place (AudioEffects.x, SGDSPEngine.m), then hands it, mixed to mono, to one reader that only
                   reads it, switch on or off (SGAudioSetOutputReader: the player's Visualizer). The buffers are in the unit's output format, the
                   hardware's, not the client format Spotify sets. The effects are the SGDSP*.m files, on Accelerate,
-                  Apple's Reverb2 unit, libbs2b and EEL2 (vendor/audio). Settings apply as they change, on a queue of
+                  Apple's Reverb2 unit, libbs2b and EEL2 (vendor/audio); harness/dsp/check.sh runs the filters and the
+                  tube on the Mac against their plain definitions. Settings apply as they change, on a queue of
                   its own; the file effects read their files from Documents/Sigma/Audio effects
                   (AudioEffectsFiles.m). Presets and Headphones (AudioEffectsPresets.h lists their files): seven
                   built-in presets over a reset that keep the Graphic EQ, the user's own as a copy of every dsp key, the
@@ -355,7 +356,8 @@ Shared:
                   the mod's own (Player/SleepTimer.m: 15 min, 30 min, 1 hour, End of track, End of album) that fades
                   the sound out and pauses Spotify, and stays set when the card is switched off (LiveActivity.h lists its files): a timer polls the player and
                   sends a new state only when what the view shows changes, local updates only, no push, and asks ActivityKit
-                  only then. It ticks four times a second in the lyrics view and once a second in the others. The card
+                  only then. It ticks once a second, sooner where the line changes sooner, and every 20 s with no card
+                  to feed and Spotify in the background. The card
                   is tinted with the cover's color and shows the cover itself, a JPEG of a few dozen pixels inside
                   the state, which ActivityKit caps at 4 KB (the bridge sends it without the cover when it would
                   not fit); the color is darkened to a luminance of 0.04 at most, so the white text keeps 4.5:1 on any
@@ -369,8 +371,8 @@ Shared:
                   LiveActivityIntents run inside Spotify and take a second or two to show on the card. The widget is extension/LiveActivity; ActivityKit pairs the two
                   by the attributes' type in LiveActivityShared.swift, compiled into both. It starts only with Spotify
                   in front; its settings apply at once. It ends when Spotify is swiped away while running; killed
-                  while suspended, Spotify cannot end it, so each state goes stale a minute on (an unchanged card is
-                  sent again every 20 s) and a launch ends any left over before it starts a new one. The same folder
+                  while suspended, Spotify cannot end it, so each state goes stale 15 minutes on (an unchanged card is
+                  sent again every 20 s, every 5 minutes with Spotify in the background) and a launch ends any left over before it starts a new one. The same folder
                   gives Siri, the Shortcuts app and the Action button Like This Song, Play or Pause, Next and Previous
                   Track, Karaoke and Sleep Timer (AppShortcuts.swift lists them as Spotify's App Shortcuts), and iOS 18
                   controls for Control Center and the lock screen of Like, Karaoke and the sleep timer

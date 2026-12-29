@@ -39,6 +39,34 @@ static BOOL sg_pagesConform;
 
 @end
 
+@implementation SGPageTimer {
+    NSTimer *_timer;
+}
+
++ (instancetype)every:(NSTimeInterval)seconds inMode:(NSRunLoopMode)mode do:(void (^)(void))tick {
+    SGPageTimer *made = [self new];
+    made->_timer = [NSTimer timerWithTimeInterval:seconds repeats:YES block:^(NSTimer *timer) { tick(); }];
+    [NSRunLoop.mainRunLoop addTimer:made->_timer forMode:mode];
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserver:made selector:@selector(rest) name:UIApplicationDidEnterBackgroundNotification object:nil];
+    [center addObserver:made selector:@selector(wake) name:UIApplicationWillEnterForegroundNotification object:nil];
+    return made;
+}
+
+- (void)rest {
+    _timer.fireDate = NSDate.distantFuture;
+}
+
+- (void)wake {
+    _timer.fireDate = [NSDate date];
+}
+
+- (void)dealloc {
+    [_timer invalidate];
+}
+
+@end
+
 void SGRegisterPages(void) {
     // Swift's own name for the protocol, which is what the runtime registers it under.
     Protocol *page = objc_getProtocol("_TtP19Tome_PageAttributes17SPTPageController_") ?: objc_getProtocol("SPTPageController");

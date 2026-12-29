@@ -1,5 +1,5 @@
-// The sleep timer (SleepTimer.h): a check four times a second while one is set, which fades the gain over
-// the last seconds (the Fade out choice) and pauses once it is up.
+// The sleep timer (SleepTimer.h): a check four times a second while one is set, or every 5 s while a set time is
+// still far off, which fades the gain over the last seconds (the Fade out choice) and pauses once it is up.
 //
 // The end of the album is read from the player's tracks to come: SPTPlayerTrack's provider (a property
 // with its own ivar in the binary, beside albumURI and contextSource) and the metadata keys is_queued and
@@ -14,7 +14,7 @@
 #import "Shared/Player/SleepTimer.h"
 #import "Shared/Sing/Sing.h"
 
-static const NSTimeInterval kCheckEvery = 0.25;
+static const NSTimeInterval kCheckEvery = 0.25, kCheckFar = 5;
 // The end of track and end of album timers pause this close to the end, so the next track never starts.
 static const NSTimeInterval kBeforeEnd = 0.5;
 // The fade's depth: 60 dB down is as good as silent, and the pause takes it from there.
@@ -156,6 +156,10 @@ static void check(void) {
                   duration, (long)SGKaraokePositionMs());
         }
         SGPlayerSetGain(gain);
+        // Before the fade to a set time only the clock moves; a track's end can be sought or skipped to.
+        BOOL far = sg_mode == SGSleepTimerAtTime && left - fade > 2 * kCheckFar;
+        sg_timer.tolerance = far ? 1 : 0.05;
+        if (far) sg_timer.fireDate = [NSDate dateWithTimeIntervalSinceNow:kCheckFar];
         return;
     }
     SGSleepTimerMode mode = sg_mode;

@@ -42,19 +42,18 @@ typedef NS_ENUM(NSInteger, SGLiveActivityTab) {
     SGLiveActivityTabTimer,
 };
 
-static const NSTimeInterval kTick = 0.25;
-// Paused, or in a view without lyrics, the only thing on the card that moves by itself is the sleep timer
-// (the bar runs from its dates), and a slower tick shows
-// its end well within the second the card shows. Four ticks a second for a still card is a wake up
-// eighty times a minute for a picture that does not change.
-static const NSTimeInterval kPausedTick = 1;
+// The card is looked at this often, and where its line changes sooner, then, but never closer than kSoonest. The only
+// other thing on it that moves by itself is the sleep timer (the bar runs from its dates), whose end shows well within
+// the second the card shows.
+static const NSTimeInterval kTick = 1, kSoonest = 0.25;
 // Past a line's sung end by this much, with the next line at least this far off, the line gives way to a note.
 static const NSInteger kBreakMs = 4000;
 // Seconds between attempts to start one, so a refused request (activities turned off) is not retried every tick.
 static const NSTimeInterval kStartRetry = 10;
-// A card that has not changed for this long is sent again, so its stale date (the bridge's staleAfter,
-// three times this) keeps moving on while Spotify runs, and runs out only once Spotify is gone.
-static const NSTimeInterval kRefresh = 20;
+// A card that has not changed for this long, kRefreshBehind with Spotify in the background, is sent again, so its stale
+// date (the bridge's staleAfter, three times the longer) keeps moving on while Spotify runs, and runs out only once
+// Spotify is gone. In front that is also how a card ended from outside starts again, which the background cannot do.
+static const NSTimeInterval kRefresh = 20, kRefreshBehind = 300;
 // Tracks up next: the queue view shows three on the lock screen and in the Dynamic Island, the
 // control menu's queue tab three.
 static const NSUInteger kUpNextQueue = 3;
@@ -76,7 +75,6 @@ static const double kTintLuminance = 0.04;
 static const double kAccentLuminance = 0.48;
 
 static NSTimer *sg_timer;
-static NSTimeInterval sg_tickEvery;
 static NSString *sg_shown;
 static NSString *sg_missingLyrics;
 // The tracks whose look for lyrics ended (SGKaraokeLinesKeptNotification), with lines or without: a set, since
@@ -88,24 +86,13 @@ static NSDate *sg_lastSent;
 static SGLiveActivityTab sg_tab;
 static NSDate *sg_noneAt;   // when ActivityKit last said none is showing, with the app in the background
 
-static void tick(void) API_AVAILABLE(ios(17.0));
-
-// An NSTimer cannot be asked to change pace, so changing it is putting one down and another up.
-static void startTimer(NSTimeInterval every) API_AVAILABLE(ios(17.0)) {
-    [sg_timer invalidate];
-    sg_tickEvery = every;
-    sg_timer = [NSTimer timerWithTimeInterval:every repeats:YES block:^(NSTimer *t) { tick(); }];
-    sg_timer.tolerance = every * 0.2;   // lets the system batch the wakeups
-    [NSRunLoop.mainRunLoop addTimer:sg_timer forMode:NSRunLoopCommonModes];
-}
-
 // Sends `shown`, what the activity is to show as one string, unless it is showing that already and was
 // sent within kRefresh; starts the activity when there is none and the app is in front.
 static void send(NSString *shown, void (^show)(void)) API_AVAILABLE(ios(17.0)) {
     // ActivityKit is asked only when there is something to send: each question is a round trip to the system,
-    // and this runs four times a second. An activity ended from outside is started again within kRefresh.
-    if ([shown isEqualToString:sg_shown] && -sg_lastSent.timeIntervalSinceNow < kRefresh) return;
+    // and this runs every second. An activity ended from outside is started again within kRefresh.
     BOOL background = UIApplication.sharedApplication.applicationState != UIApplicationStateActive;
+    if ([shown isEqualToString:sg_shown] && -sg_lastSent.timeIntervalSinceNow < (background ? kRefreshBehind : kRefresh)) return;
     if (background && sg_noneAt && -sg_noneAt.timeIntervalSinceNow < kRefresh) return;
     sg_noneAt = nil;
     if (!SGLiveActivityBridge.isShowing) {
@@ -151,8 +138,9 @@ static NSInteger repeatModeOf(SPTPlayerOptions *options) {
 // The line being sung and the one after it; before the first line, between lines and without lyrics
 // at all, a note holds the place. `none` says the track has no timed lines to follow, no lyrics or plain text,
 // and only once a look for them has ended and no other is under way: a look that never ends, as with
-// EeveeSpotify answering the lyrics, leaves the track in the note's place without the line saying so.
-static NSString *lyricsLine(NSString *trackID, NSString **next, NSString **translation, BOOL *none) {
+// EeveeSpotify answering the lyrics, leaves the track in the note's place without the line saying so. `toChange` is the
+// ms of the song until another line shows, NSIntegerMax for never; a break's note waits for the next look instead.
+static NSString *lyricsLine(NSString *trackID, NSString **next, NSString **translation, BOOL *none, NSInteger *toChange) {
     NSArray<SGKaraokeLine *> *lines = SGKaraokeLinesForTrack(trackID);
     if (!lines) {
         SGKaraokeRequestLyrics(trackID);
@@ -167,6 +155,12 @@ static NSString *lyricsLine(NSString *trackID, NSString **next, NSString **trans
     NSInteger position = SGKaraokePositionMs();
     if (position >= 0 && !SGPlayerState().isPaused) position += kRenderLeadMs;
     if (position >= 0) position -= SGKaraokeDelayMs();
+    *toChange = NSIntegerMax;
+    for (SGKaraokeLine *line in lines) {
+        NSInteger start = line.start - position, end = SGKaraokeSungEnd(line) - position;
+        if (start > 0) *toChange = MIN(*toChange, start);
+        if (end > 0) *toChange = MIN(*toChange, end);
+    }
     // With two voices at once, the one that came in first, and the one singing over it as the next.
     NSInteger index = SGKaraokeLeadLine(lines, position);
     *next = index + 1 < (NSInteger)lines.count ? SGKaraokeLineText(lines[index + 1]) : @"";
@@ -261,7 +255,10 @@ static void readArtwork(SPTPlayerState *state, NSString *trackID) {
 static void tick(void) API_AVAILABLE(ios(17.0)) {
     // Nothing showing and the app in the background: send() would drop the card anyway, so it is not built.
     if (sg_noneAt && -sg_noneAt.timeIntervalSinceNow < kRefresh &&
-        UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
+        UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
+        sg_timer.fireDate = [sg_noneAt dateByAddingTimeInterval:kRefresh];
+        return;
+    }
     id<SPTPlayer> player = SGKaraokePlayer();
     SPTPlayerState *state = player.state;
     SPTPlayerTrack *track = state.track;
@@ -270,12 +267,12 @@ static void tick(void) API_AVAILABLE(ios(17.0)) {
 
     NSInteger view = SGInt(SGKeyLiveActivityView, SGLiveActivityLyrics);
     BOOL paused = state.isPaused;
-    // Only the lyrics follow the song line by line; the other views' bar runs by itself from its dates.
-    NSTimeInterval every = paused || view != SGLiveActivityLyrics ? kPausedTick : kTick;
-    if (sg_timer && sg_tickEvery != every) startTimer(every);
     NSString *line = @"", *next = @"", *translation = nil;
     BOOL noLyrics = NO;
-    if (view == SGLiveActivityLyrics) line = lyricsLine(trackID, &next, &translation, &noLyrics);
+    NSInteger toChange = NSIntegerMax;
+    if (view == SGLiveActivityLyrics) line = lyricsLine(trackID, &next, &translation, &noLyrics, &toChange);
+    NSTimeInterval wait = (toChange + 1.0) / 1000 / (state.playbackSpeed > 0 ? state.playbackSpeed : 1);
+    if (!paused && wait < kTick) sg_timer.fireDate = [NSDate dateWithTimeIntervalSinceNow:MAX(wait, kSoonest)];
     if (!SGFlag(SGKeyLiveActivityTranslation, NO)) translation = nil;
     NSInteger textSize = view == SGLiveActivityLyrics ? SGInt(SGKeyLiveActivityTextSize, SGLiveActivityTextMedium) : SGLiveActivityTextMedium;
     NSInteger alignment = SGInt(SGKeyLiveActivityAlignment, SGLiveActivityAlignCenter);
@@ -450,6 +447,17 @@ static void runShortcut(NSString *action, NSMutableDictionary *reply) API_AVAILA
     SGLog(@"shortcut: %@ -> %@", action, reply);
 }
 
+// A new track or a pause shows at once rather than on the next tick.
+API_AVAILABLE(ios(17.0))
+@interface SGLiveActivityWatch : NSObject <SGPlayerStateObserver>
+@end
+
+@implementation SGLiveActivityWatch
+- (void)playerStateDidChange:(SPTPlayerState *)state {
+    dispatch_async(dispatch_get_main_queue(), ^{ if (sg_timer) tick(); });
+}
+@end
+
 void SGSetLiveActivityEnabled(BOOL on) {
     if (@available(iOS 17.0, *)) {
         [sg_timer invalidate];
@@ -490,8 +498,17 @@ void SGSetLiveActivityEnabled(BOOL on) {
                 SGLog(@"live activity: app ending");
                 [SGLiveActivityBridge endBeforeExit];
             }];
+            // With no card and Spotify in the background the timer is put off by up to kRefresh.
+            [center addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+                sg_timer.fireDate = [NSDate date];
+            }];
+            static SGLiveActivityWatch *watch;   // the observers are held weakly
+            watch = [SGLiveActivityWatch new];
+            SGAddPlayerStateObserver(watch);
         });
-        startTimer(kTick);
+        sg_timer = [NSTimer timerWithTimeInterval:kTick repeats:YES block:^(NSTimer *t) { tick(); }];
+        sg_timer.tolerance = kTick * 0.2;   // lets the system batch the wakeups
+        [NSRunLoop.mainRunLoop addTimer:sg_timer forMode:NSRunLoopCommonModes];
         SGLog(@"live activity: on");
     }
 }
@@ -517,7 +534,10 @@ void SGSetLiveActivityEnabled(BOOL on) {
         // One left from the launch before is ended, on or off: Spotify may have been killed under it, so it
         // shows a moment long gone. On, a fresh one starts once it is: until then the first ticks update
         // the leftover, which is harmless, an update after the end being ignored.
-        dispatch_async(dispatch_get_main_queue(), ^{
+        // Off, nothing waits on it, so the main thread is left out of the round trip to the system.
+        dispatch_queue_t queue = dispatch_get_main_queue();
+        if (!on) queue = dispatch_get_global_queue(QOS_CLASS_UTILITY, 0);
+        dispatch_async(queue, ^{
             [SGLiveActivityBridge end];
             if (on) SGSetLiveActivityEnabled(YES);
         });

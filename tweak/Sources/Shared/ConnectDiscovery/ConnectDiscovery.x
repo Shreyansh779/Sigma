@@ -174,6 +174,12 @@ static BOOL isMulticastDNS(const struct sockaddr *address, socklen_t length) {
     [self.browseRetry invalidate];
     self.browseRetry = nil;
     [self update];
+    // The receivers left alone in the background (retryResolve:) are tried again.
+    for (NSNetService *service in self.services) {
+        if (!self.retryAttempts[serviceKey(service)] || [self.resolving containsObject:service]) continue;
+        self.retryAttempts[serviceKey(service)] = @0;
+        [self retryResolve:service];
+    }
 }
 - (void)playerStateDidChange:(SPTPlayerState *)state { [self update]; }
 
@@ -219,6 +225,8 @@ static BOOL isMulticastDNS(const struct sockaddr *address, socklen_t length) {
     if (![self.services containsObject:service] || [self.retryScheduled containsObject:service]) return;
     NSString *key = serviceKey(service);
     NSUInteger attempt = [self.retryAttempts[key] unsignedIntegerValue];
+    // One that never answers would be asked every 35 s for as long as music plays, and the picker opens only in front.
+    if (attempt >= 4 && !self.foreground) return;
     self.retryAttempts[key] = @(MIN(attempt + 1, 4));
     NSUInteger delay = MIN((NSUInteger)3 << MIN(attempt, 4), (NSUInteger)30);
     [self.retryScheduled addObject:service];

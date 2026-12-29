@@ -21,6 +21,7 @@
 #import "Core/SGCore.h"
 #import "Core/SGGlass.h"
 #import "Settings/SGMarquee.h"
+#import "Settings/SGPage.h"
 #import "Settings/SGPageStyle.h"
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/Player/PlayerState.h"
@@ -160,7 +161,7 @@ static CGFloat height(float rms) {
     SGSingLevelColumn *_column;
     UISegmentedControl *_stops;
     SGSingSongElement *_song;
-    NSTimer *_timer;
+    SGPageTimer *_timer;
     float _drawnVocals[kHistory + 1], _drawnRest[kHistory + 1];   // the levels the lines show now
     BOOL _flat;
     int _ticks;
@@ -272,13 +273,11 @@ static CGFloat height(float rms) {
 
 - (void)didMoveToWindow {
     [super didMoveToWindow];
-    [_timer invalidate];
     _timer = nil;
     if (!self.window) return;
     __weak typeof(self) weakSelf = self;
     // In the common modes, so the lines go on while the page is scrolled.
-    _timer = [NSTimer timerWithTimeInterval:kPoll repeats:YES block:^(NSTimer *timer) { [weakSelf tick]; }];
-    [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
+    _timer = [SGPageTimer every:kPoll inMode:NSRunLoopCommonModes do:^{ [weakSelf tick]; }];
     _track = nil;
     [self refresh];
 }

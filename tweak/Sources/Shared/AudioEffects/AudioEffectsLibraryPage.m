@@ -66,7 +66,7 @@ static UITableViewCell *tiledCell(UITableView *table, NSString *title, NSString 
 
 @implementation SGDSPErrorPage {
     NSString *_error;
-    NSTimer *_ticker;
+    SGPageTimer *_ticker;
 }
 
 - (void)viewDidLayoutSubviews {
@@ -78,13 +78,12 @@ static UITableViewCell *tiledCell(UITableView *table, NSString *title, NSString 
     [super viewWillAppear:animated];
     _error = SGDSPError(self.errorKey);
     [self.tableView reloadData];
-    [_ticker invalidate];
-    _ticker = [NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(showError) userInfo:nil repeats:YES];
+    __weak typeof(self) weakSelf = self;
+    _ticker = [SGPageTimer every:1 inMode:NSDefaultRunLoopMode do:^{ [weakSelf showError]; }];
 }
 
 - (void)viewDidDisappear:(BOOL)animated {
     [super viewDidDisappear:animated];
-    [_ticker invalidate];
     _ticker = nil;
 }
 

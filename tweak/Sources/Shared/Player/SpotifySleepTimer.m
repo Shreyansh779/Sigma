@@ -4,7 +4,8 @@
 // (SPTPlayerState's sleepTimer, Headers/SPTPlayer.h) and never pauses or changes anything of Spotify's.
 //
 // A check four times a second runs while Spotify has a timer set, or while one of its timers is followed or has just
-// gone off; a player state observer starts and stops it. Over the last seconds before the time, or before
+// gone off, every 5 s while a set time is still far off; a player state observer starts and stops it, and has it look
+// at once at what a report brings. Over the last seconds before the time, or before
 // the end of the track, the gain comes down. Once the timer is up (its time came, the track it ended changed,
 // Spotify paused or dropped the timer within a couple of seconds of its end) the gain stays down until
 // Spotify's pause has landed and comes back a second later, or 5 s on without a pause. A timer canceled or
@@ -28,7 +29,7 @@
 static NSString *const kSpotifyFadeFlag = @"ios-feature-sleeptimer.enable_fade_out";
 // SPTSleepTimer's types.
 static const NSUInteger kAtTime = 1, kEndOfTrack = 2;
-static const NSTimeInterval kCheckEvery = 0.25;
+static const NSTimeInterval kCheckEvery = 0.25, kCheckFar = 5;
 // A timer that goes away, or a track that changes, this close to the end means the timer went off.
 static const NSTimeInterval kUpWithin = 2;
 static const NSTimeInterval kRestoreAfter = 1;
@@ -160,6 +161,10 @@ static void check(void) {
         }
     }
     watch(state);
+    // Before the fade to a set time only the clock moves.
+    BOOL far = type == kAtTime && sg_following && !sg_lowered && sg_left - SGSleepTimerFade() > 2 * kCheckFar;
+    sg_check.tolerance = far ? 1 : 0.05;
+    if (far) sg_check.fireDate = [NSDate dateWithTimeIntervalSinceNow:kCheckFar];
 }
 
 @interface SGSpotifySleepTimerWatch : NSObject <SGPlayerStateObserver>
@@ -171,7 +176,8 @@ static void check(void) {
 }
 // Setting a timer is a report of its own, not one of the changes above.
 - (void)playerStateDidReport:(SPTPlayerState *)state {
-    if (!sg_check) watch(state);
+    if (sg_check) check();
+    else watch(state);
 }
 @end
 

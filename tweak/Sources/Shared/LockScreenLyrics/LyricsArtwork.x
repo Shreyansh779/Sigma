@@ -11,8 +11,10 @@
 #import "Shared/Player/NowPlayingExtras.h"
 #import "Shared/Player/PlayerState.h"
 
-// How often to look while the line cannot be worked out yet.
-static const NSTimeInterval kTick = 0.25;
+// How often to look while the line cannot be worked out yet, and once kQuickLooks in a row came to nothing, as for a
+// podcast or a song without lyrics.
+static const NSTimeInterval kTick = 0.25, kSlowTick = 5;
+static const NSUInteger kQuickLooks = 8;
 // Past a line's sung end by this much, with the next line at least this far off, the line is let go and
 // only the next one shows, dimmed (as the artist row does in LockScreenLyrics.x).
 static const NSInteger kBreakMs = 4000;
@@ -24,6 +26,7 @@ static NSInteger sg_armedMs = -1;
 static double sg_armedSpeed;
 static CFAbsoluteTime sg_armedAt;
 static BOOL sg_running;   // lyrics are picked and the player is not paused: only then does the timer run
+static NSUInteger sg_blind;    // looks in a row that came to nothing
 static NSString *sg_track;     // the track the clips are for
 static UIImage *sg_cover;      // its cover, once Spotify's now playing info has one for it
 static NSString *sg_shownID;   // the artwork handed over last, nil for none; read on sg_queue too
@@ -168,15 +171,17 @@ static NSInteger msToChange(NSArray<SGKaraokeLine *> *lines, NSInteger position)
     return next == NSIntegerMax ? -1 : next - position;
 }
 
+static NSTimeInterval notYet(void) { return ++sg_blind > kQuickLooks ? kSlowTick : kTick; }
+
 // Offers the artwork for where the song is, and says in how many seconds of the song's time to look again:
-// kTick while it cannot be worked out yet, negative for not until something else changes.
+// notYet() while it cannot be worked out yet, negative for not until something else changes.
 static NSTimeInterval update(void) {
     if (@available(iOS 26.0, *)) {
         SPTPlayerState *state = SGPlayerState();
         NSString *trackID = SGKaraokePlayingTrack();
         if (!trackID || !state) {
             clear();
-            return kTick;
+            return notYet();
         }
         if (![trackID isEqualToString:sg_track]) {
             sg_track = trackID;
@@ -197,10 +202,11 @@ static NSTimeInterval update(void) {
                 SGLog(@"lock lyrics: %@ has no synced lines, the lock screen keeps the cover", trackID);
             }
             clear();
-            return lines ? -1 : kTick;
+            return lines ? -1 : notYet();
         }
         NSInteger position = SGKaraokePositionMs();
-        if (position < 0) return kTick;
+        if (position < 0) return notYet();
+        sg_blind = 0;
         position -= SGKaraokeDelayMs();
         NSInteger index = SGKaraokeLeadLine(lines, position);
         NSInteger ms = msToChange(lines, position);
@@ -277,6 +283,7 @@ static void tick(void) {
 - (void)playerStateDidChange:(SPTPlayerState *)state {
     BOOL on = SGLockScreenArtwork() == SGLockArtworkLyrics;
     sg_running = on && !state.isPaused;
+    sg_blind = 0;
     if (on) tick();
     else {
         stopTicking();
@@ -303,6 +310,11 @@ static void tick(void) {
         static SGLyricsArtwork *observer;
         observer = [SGLyricsArtwork new];
         SGAddPlayerStateObserver(observer);
+        // Lines that come in show at once. A look that found none says so here too.
+        [NSNotificationCenter.defaultCenter addObserverForName:SGKaraokeLinesKeptNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+            if (!SGKaraokeLinesForTrack(note.object)) return;
+            dispatch_async(dispatch_get_main_queue(), ^{ if (sg_running) tick(); });
+        }];
         // Heard on the writing thread and handed to main without waiting (AGENTS.md).
         static SGLockArtwork choice;
         choice = SGLockScreenArtwork();

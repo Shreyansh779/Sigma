@@ -10,8 +10,10 @@
 #import "Shared/Lyrics/Lyrics.h"
 #import "Headers/SPTPlayer.h"
 
-// How soon to look again while the line cannot be worked out yet.
-static const NSTimeInterval kTick = 0.25;
+// How soon to look again while the line cannot be worked out yet, and once kQuickLooks in a row came to nothing, as for
+// a podcast or a song without lyrics.
+static const NSTimeInterval kTick = 0.25, kSlowTick = 5;
+static const NSUInteger kQuickLooks = 8;
 // Past a line's sung end by this much, with the next line at least this far off, the artist comes back.
 static const NSInteger kBreakMs = 4000;
 // About what the lock screen's artist row fits before it cuts the text off.
@@ -24,6 +26,7 @@ static CFAbsoluteTime sg_spotifyInfoAt;
 static NSString *sg_shownLine;
 static BOOL sg_resending;
 static dispatch_source_t sg_timer;
+static NSUInteger sg_blind;   // looks in a row without lines
 
 static NSString *textOf(NSArray<SGKaraokeWord *> *words) {
     SGKaraokeLine *line = [SGKaraokeLine new];
@@ -82,9 +85,9 @@ static NSInteger msToChange(NSArray<SGKaraokeLine *> *lines, NSInteger index, NS
 }
 
 // nil between lines and for a track without synced lyrics, plain text included. `wait` is set to the
-// seconds of the song until the line can change: kTick while it cannot be told, -1 for never.
+// seconds of the song until the line can change: kTick or kSlowTick while it cannot be told, -1 for never.
 static NSString *lineFor(NSDictionary *info, double elapsed, NSTimeInterval *wait) {
-    *wait = kTick;
+    *wait = ++sg_blind > kQuickLooks ? kSlowTick : kTick;
     SPTPlayerState *state = [(id<SPTPlayer>)SGKaraokePlayer() state];
     // The player's track can lag behind the now playing info; its lyrics would then be another song's.
     if (![state.track.trackTitle isEqualToString:info[MPMediaItemPropertyTitle]]) return nil;
@@ -94,6 +97,7 @@ static NSString *lineFor(NSDictionary *info, double elapsed, NSTimeInterval *wai
         SGKaraokeRequestLyrics(trackID);
         return nil;
     }
+    sg_blind = 0;
     // Plain text has no line being sung to show.
     if (SGKaraokeLinesTiming(lines) == SGKaraokeTimingNone) {
         *wait = -1;
@@ -196,7 +200,9 @@ static BOOL playingBy(NSDictionary *info) {
     if (!NSThread.isMainThread || !info[MPNowPlayingInfoPropertyElapsedPlaybackTime]) {
         dispatch_async(dispatch_get_main_queue(), ^{
             sg_shownLine = nil;
+            sg_blind = 0;
             setTicking(playing);
+            if (playing) arm(kTick, info);   // the timer may be asleep over the last track
         });
         %orig;
         return;
@@ -204,6 +210,7 @@ static BOOL playingBy(NSDictionary *info) {
     setTicking(playing);
     double elapsed = elapsedAt(info, now, now);
     NSTimeInterval wait;
+    sg_blind = 0;
     NSString *line = lineFor(info, elapsed, &wait);
     if (playing) arm(wait, info);   // a seek or a new track moves the next change
     sg_shownLine = line;
@@ -223,6 +230,11 @@ static BOOL playingBy(NSDictionary *info) {
     if (!SGFlag(SGKeyLockScreenLyrics, NO)) return;
     sg_lock = [NSObject new];
     %init;
+    // Lines that come in show at once. A look that found none says so here too.
+    [NSNotificationCenter.defaultCenter addObserverForName:SGKaraokeLinesKeptNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+        if (!SGKaraokeLinesForTrack(note.object)) return;
+        dispatch_async(dispatch_get_main_queue(), ^{ if (sg_timer) tick(); });
+    }];
     // The timer waits for Spotify to report a playing track; nothing before that has a line to show.
     SGLog(@"lock screen lyrics: on");
 }
