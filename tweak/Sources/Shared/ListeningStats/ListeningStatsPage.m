@@ -47,7 +47,7 @@ static UIViewController *periodPage(NSString *title, int64_t since) {
     ] footer:nil];
 }
 
-// The period rows' values are asked each time the page appears, so they sum without the tops.
+// The period rows' values, summed without the tops.
 static int64_t msSince(int64_t since) {
     int64_t ms = 0;
     for (SGPlay *play in SGListeningLog().plays) if (play.end >= since) ms += play.ms;
@@ -137,7 +137,18 @@ UIViewController *SGListeningStatsPage(void) {
         int64_t back = [days[i] longLongValue] * kDay;
         int64_t (^since)(void) = ^int64_t { return back ? (int64_t)time(NULL) - back : 0; };
         SGModRow *row = SGPageRow(name, ^UIViewController *{ return periodPage(name, since()); });
-        row.value = ^NSString *{ return duration(msSince(since())); };
+        // The page asks every second: summed again only for a new play, or as the minute turns and the period moves on.
+        __block NSUInteger counted = 0;
+        __block time_t minute = 0;
+        __block NSString *text;
+        row.value = ^NSString *{
+            NSUInteger plays = SGListeningLog().plays.count;
+            time_t now = time(NULL) / 60;
+            if (!text || plays != counted || now != minute) text = duration(msSince(since()));
+            counted = plays;
+            minute = now;
+            return text;
+        };
         [periods addObject:row];
     }
 

@@ -215,14 +215,7 @@ static UIView *withChevron(UIView *view) {
     }
     self.definesPresentationContext = YES;
 
-    __weak typeof(self) weakSelf = self;
-    SGLoadSymbolNames(^(NSArray<NSString *> *names) {
-        typeof(self) page = weakSelf;
-        if (!page) return;
-        page->_symbols = names;
-        if (page->_sets.selectedSegmentIndex == 1 && page->_search.searchBar.text.length) [page filterNow];
-    });
-    [self filterNow];
+    [self setChanged];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -247,7 +240,17 @@ static UIView *withChevron(UIView *view) {
     [self.navigationController popViewControllerAnimated:YES];
 }
 
+// The whole list of SF Symbols is only read once their set is chosen: every name of it is asked of UIKit.
 - (void)setChanged {
+    if (_sets.selectedSegmentIndex == 1 && !_symbols) {
+        __weak typeof(self) weakSelf = self;
+        SGLoadSymbolNames(^(NSArray<NSString *> *names) {
+            typeof(self) page = weakSelf;
+            if (!page) return;
+            page->_symbols = names;
+            if (page->_sets.selectedSegmentIndex == 1 && page->_search.searchBar.text.length) [page filterNow];
+        });
+    }
     [self filterNow];
 }
 

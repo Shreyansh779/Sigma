@@ -99,13 +99,24 @@ void SGFitNote(UITableView *table, UIView *wrapper, CGFloat top, CGFloat bottom)
     else table.tableFooterView = wrapper;
 }
 
+// Whether a class is one of the two bars', worked out once for each: a page asks about every view of the window
+// on every frame of a scroll. Main thread only.
+static BOOL isBar(Class cls) {
+    static CFMutableDictionaryRef known;
+    if (!known) known = CFDictionaryCreateMutable(NULL, 0, NULL, NULL);
+    const void *kept;
+    if (CFDictionaryGetValueIfPresent(known, (__bridge const void *)cls, &kept)) return kept != NULL;
+    NSString *name = NSStringFromClass(cls);
+    BOOL bar = [name containsString:@"NowPlaying_BarPageImpl"] || [name isEqualToString:@"_TtC23NavigationUI_TabBarImpl10TabBarView"];
+    CFDictionarySetValue(known, (__bridge const void *)cls, bar ? (const void *)1 : NULL);
+    return bar;
+}
+
 static CGFloat barsHeight(UIView *view) {
     UIWindow *window = view.window;
     __block CGFloat top = window.bounds.size.height;
     SGForEachView(window, ^(UIView *v) {
-        NSString *name = NSStringFromClass(v.class);
-        BOOL bar = [name containsString:@"NowPlaying_BarPageImpl"] || [name isEqualToString:@"_TtC23NavigationUI_TabBarImpl10TabBarView"];
-        if (!bar || v.hidden || v.alpha == 0 || v.bounds.size.height == 0) return;
+        if (!isBar(v.class) || v.hidden || v.alpha == 0 || v.bounds.size.height == 0) return;
         top = MIN(top, SGFrameIn(v, window).origin.y);
     });
     return window.bounds.size.height - top;
@@ -164,11 +175,19 @@ UIColor *SGCardBackground(void) { return [UIColor colorWithRed:0x1C / 255.0 gree
 const CGFloat SGTileRowInset = 16 + 29 + 13;
 
 UIImage *SGTileImageTinted(NSString *symbol, UIColor *color) {
+    // A system color is drawn in its dark appearance, the one the pages wear, whatever the phone's.
+    color = [color resolvedColorWithTraitCollection:[UITraitCollection traitCollectionWithUserInterfaceStyle:UIUserInterfaceStyleDark]];
+    // Kept: a page asks for all of its tiles again each time it appears.
+    static NSCache<NSString *, UIImage *> *drawn;
+    if (!drawn) drawn = [NSCache new];
+    CGFloat r = 0, g = 0, b = 0, a = 1;
+    [color getRed:&r green:&g blue:&b alpha:&a];
+    NSString *key = [NSString stringWithFormat:@"%@ %.3f %.3f %.3f %.3f", symbol, r, g, b, a];
+    UIImage *kept = [drawn objectForKey:key];
+    if (kept) return kept;
     UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightMedium];
     UIImage *glyph = [[UIImage systemImageNamed:symbol withConfiguration:config] imageWithTintColor:UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
     CGRect box = CGRectMake(0, 0, 29, 29);
-    // A system color is drawn in its dark appearance, the one the pages wear, whatever the phone's.
-    color = [color resolvedColorWithTraitCollection:[UITraitCollection traitCollectionWithUserInterfaceStyle:UIUserInterfaceStyleDark]];
     UIImage *tile = [[[UIGraphicsImageRenderer alloc] initWithSize:box.size] imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
         [color setFill];
         [[UIBezierPath bezierPathWithRoundedRect:box cornerRadius:7] fill];
@@ -178,7 +197,9 @@ UIImage *SGTileImageTinted(NSString *symbol, UIColor *color) {
         size = CGSizeMake(size.width * fit, size.height * fit);
         [glyph drawInRect:CGRectMake((box.size.width - size.width) / 2, (box.size.height - size.height) / 2, size.width, size.height)];
     }];
-    return [tile imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+    tile = [tile imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+    [drawn setObject:tile forKey:key];
+    return tile;
 }
 
 UIImage *SGTileImage(NSString *symbol) {

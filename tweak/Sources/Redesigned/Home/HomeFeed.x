@@ -318,6 +318,7 @@ static NSString *cutSignature(void) {
 static void resetSavedFeed(void) {
     NSString *signature = cutSignature(), *was = [NSUserDefaults.standardUserDefaults stringForKey:kFeedSignatureKey];
     BOOL changed = ![signature isEqualToString:was];
+    if (!changed && !SGDebugLog()) return;   // the rest only lists the folder for the log
     NSFileManager *files = NSFileManager.defaultManager;
     NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
     NSMutableArray<NSString *> *listing = [NSMutableArray array];

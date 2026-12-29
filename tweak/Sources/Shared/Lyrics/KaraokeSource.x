@@ -16,6 +16,7 @@
 #import "Headers/SPTPlayer.h"
 #import <mach-o/dyld.h>
 #import <objc/runtime.h>
+#import <os/lock.h>
 
 static const NSUInteger kKeptTracks = 40;
 static const NSUInteger kSeenTracks = 200;
@@ -53,8 +54,22 @@ static NSString *trackInURL(NSURL *url) {
     return track.length ? track : nil;
 }
 
+// The session and the wanted headers of the request last handed over: every piece of data spclient sends comes
+// through here, and one that carries the same is let go. Emptied by SGSpclientHeadersForget.
+static os_unfair_lock sg_handedLock = OS_UNFAIR_LOCK_INIT;
+static __weak NSURLSession *sg_handedSession;
+static NSArray<NSString *> *sg_handed;
+
 static void rememberHeaders(NSURLSession *session, NSURLRequest *request) {
     if (![request.URL.host containsString:@"spclient"]) return;
+    NSMutableArray<NSString *> *sent = [NSMutableArray array];
+    for (NSUInteger i = 0; i < sizeof(kSpclientHeaders) / sizeof(*kSpclientHeaders); i++) {
+        [sent addObject:[request valueForHTTPHeaderField:kSpclientHeaders[i]] ?: @""];
+    }
+    os_unfair_lock_lock(&sg_handedLock);
+    BOOL same = session && session == sg_handedSession && [sent isEqualToArray:sg_handed];
+    os_unfair_lock_unlock(&sg_handedLock);
+    if (same) return;
     NSMutableDictionary<NSString *, NSString *> *all = [NSMutableDictionary dictionary];
     [session.configuration.HTTPAdditionalHeaders enumerateKeysAndObjectsUsingBlock:^(id key, id value, BOOL *stop) {
         if ([key isKindOfClass:NSString.class] && [value isKindOfClass:NSString.class]) all[[key lowercaseString]] = value;
@@ -68,12 +83,17 @@ static void rememberHeaders(NSURLSession *session, NSURLRequest *request) {
         NSString *name = kSpclientHeaders[i];
         if (all[name]) headers[name] = all[name];
     }
+    // Posted under the lock, so the headers main ends up with are the ones noted here.
+    os_unfair_lock_lock(&sg_handedLock);
+    sg_handedSession = session;
+    sg_handed = sent;
     dispatch_async(dispatch_get_main_queue(), ^{
         sg_spclientHeaders = headers;
         NSArray *waiting = sg_headersWaiting;
         sg_headersWaiting = nil;
         for (void (^waiter)(NSDictionary<NSString *, NSString *> *) in waiting) waiter(headers);
     });
+    os_unfair_lock_unlock(&sg_handedLock);
 }
 
 void SGSpclientHeaders(void (^use)(NSDictionary<NSString *, NSString *> *headers)) {
@@ -87,6 +107,9 @@ void SGSpclientHeaders(void (^use)(NSDictionary<NSString *, NSString *> *headers
 
 void SGSpclientHeadersForget(void) {
     sg_spclientHeaders = nil;
+    os_unfair_lock_lock(&sg_handedLock);
+    sg_handed = nil;
+    os_unfair_lock_unlock(&sg_handedLock);
 }
 
 static SPTPlayerState *playerState(void);
@@ -199,10 +222,10 @@ static void askAgainLater(NSString *trackID) {
 }
 
 // Whether a loaded image has this file name; EeveeSpotify's Reincarnated fork also loads EeveeSwiftProtobuf.
-static BOOL imageLoaded(NSString *wanted) {
+static BOOL imageLoaded(const char *wanted) {
     for (uint32_t i = 0; i < _dyld_image_count(); i++) {
-        const char *image = _dyld_get_image_name(i);
-        if (image && [@(image).lastPathComponent caseInsensitiveCompare:wanted] == NSOrderedSame) return YES;
+        const char *image = _dyld_get_image_name(i), *slash = image ? strrchr(image, '/') : NULL;
+        if (image && !strcasecmp(slash ? slash + 1 : image, wanted)) return YES;
     }
     return NO;
 }
@@ -218,7 +241,7 @@ BOOL SGEeveeSpotifyInjected(void) {
     uint32_t images = _dyld_image_count();
     if (found || images == looked) return found;
     looked = images;
-    if (imageLoaded(@"EeveeSpotify.dylib") || objc_getClass("_TtC12EeveeSpotify27EeveeSettingsViewController")) {
+    if (imageLoaded("EeveeSpotify.dylib") || objc_getClass("_TtC12EeveeSpotify27EeveeSettingsViewController")) {
         found = YES;
         SGLog(@"lyrics: EeveeSpotify is injected");
     }
@@ -236,7 +259,7 @@ static BOOL eeveeLyricsOn(void) {
         id source = [defaults objectForKey:@"lyricsSource"];      // 4 is "Do not replace lyrics"
         id patch = [defaults objectForKey:@"patchType"];          // Reincarnated: 0 not set, 1 off, 2 on
         BOOL sourceOff = [source isKindOfClass:NSNumber.class] && [source integerValue] == 4;
-        BOOL unpatched = imageLoaded(@"EeveeSwiftProtobuf") && [patch isKindOfClass:NSNumber.class]
+        BOOL unpatched = imageLoaded("EeveeSwiftProtobuf") && [patch isKindOfClass:NSNumber.class]
                       && ([patch integerValue] == 0 || [patch integerValue] == 1);
         on = !(getenv("EEVEE_DISABLE_ALL") || sourceOff || unpatched);
         SGLog(@"lyrics: EeveeSpotify's lyrics are %@ (lyricsSource %@, patchType %@)", on ? @"on" : @"off", source, patch);
@@ -374,7 +397,17 @@ void SGKaraokeRequestLyrics(NSString *trackID) {
         [sg_asking removeObject:trackID];
         [sg_requested removeObject:trackID];
         // Spotify is asked next, so the look goes on; with nothing to ask it with, it is over.
-        if (!requestFromSpotify(trackID)) announce(trackID);
+        if (requestFromSpotify(trackID)) return;
+        // Spotify has had no answer yet, as when it was opened offline: looked for again once it has, not at every
+        // tick of the readers.
+        if (!sg_spclientHeaders) {
+            [sg_requested addObject:trackID];
+            SGSpclientHeaders(^(NSDictionary<NSString *, NSString *> *headers) {
+                [sg_requested removeObject:trackID];
+                if ([trackID isEqualToString:SGKaraokePlayingTrack()]) SGKaraokeRequestLyrics(trackID);
+            });
+        }
+        announce(trackID);
     };
     if (sg_ownSources) {
         SGLyricsFetch(trackID, answered);

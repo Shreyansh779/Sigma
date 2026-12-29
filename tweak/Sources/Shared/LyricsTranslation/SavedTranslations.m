@@ -72,17 +72,24 @@ void SGLyricsSaveTranslation(NSString *track, NSString *language, NSArray<SGKara
     });
 }
 
+// Asked every second by the row's page: counted again only when a song was saved or deleted, which dates the folder.
 static NSString *summary(void) {
+    static NSDate *asOf;
+    static NSString *text;
+    NSDate *changed;
+    [folder() getResourceValue:&changed forKey:NSURLContentModificationDateKey error:nil];
+    if (changed && [changed isEqualToDate:asOf]) return text;
+    asOf = changed;
     NSArray<NSURL *> *all = files();
-    if (!all.count) return @"None";
+    if (!all.count) return text = @"None";
     long long bytes = 0;
     for (NSURL *file in all) {
         NSNumber *size;
         [file getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
         bytes += size.longLongValue;
     }
-    return [NSString stringWithFormat:@"%lu · %@", (unsigned long)all.count,
-            [NSByteCountFormatter stringFromByteCount:bytes countStyle:NSByteCountFormatterCountStyleFile]];
+    return text = [NSString stringWithFormat:@"%lu · %@", (unsigned long)all.count,
+                   [NSByteCountFormatter stringFromByteCount:bytes countStyle:NSByteCountFormatterCountStyleFile]];
 }
 
 SGModRow *SGSavedTranslationsRow(void) {

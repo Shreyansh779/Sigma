@@ -89,9 +89,16 @@ static UIView *childOfHeader(UIView *view, UIView *header) {
 // the photo: the title block slides down to sit where the lowest of them sat. Transforms, because
 // the header's stack views crash on anything that changes their layout.
 static void closeUpTitle(UIView *header) {
-    UIView *title = childOfHeader(identNamed(header, @"Encore.AdaptiveTitle"), header);
-    UIView *badge = identNamed(header, @"ImageHeaderView.VerifiedBadge");
-    UIView *listeners = identNamed(header, @"Components.Header.UI.Metadata");
+    // The three found in one walk: this runs on every frame of a scroll at the top of the page.
+    __block UIView *heading, *badge, *listeners;
+    SGFirstView(header, ^BOOL(UIView *v) {
+        NSString *ident = v.accessibilityIdentifier;
+        if (!heading && [ident hasPrefix:@"Encore.AdaptiveTitle"]) heading = v;
+        else if (!badge && [ident hasPrefix:@"ImageHeaderView.VerifiedBadge"]) badge = v;
+        else if (!listeners && [ident hasPrefix:@"Components.Header.UI.Metadata"]) listeners = v;
+        return heading && badge && listeners;
+    });
+    UIView *title = childOfHeader(heading, header);
     UIView *metadata = childOfHeader(listeners, header);
     if (!title || !badge || !metadata || badge.superview != header) return;
 

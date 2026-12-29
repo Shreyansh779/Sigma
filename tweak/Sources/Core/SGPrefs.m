@@ -1,5 +1,6 @@
 #import "SGPrefs.h"
 #import <os/lock.h>
+#import <stdatomic.h>
 
 // The settings as last read, NSNull for unset. Hooks on every layout pass read switches, and each
 // NSUserDefaults lookup takes its lock and searches its domains; any write in the process empties the cache
@@ -66,11 +67,27 @@ void SGSetInt(NSString *key, NSInteger value) {
 
 NSString *const SGFlagOverridePrefix = @"spotifyglass.flag.";
 
+// Whether any override is stored: 0 not looked yet, 1 none, 2 there may be some. Spotify reads its flags by the
+// hundred at launch and hardly anyone overrides one, so with none stored the defaults are not searched for each.
+static _Atomic int sg_overrides;
+
+static BOOL anyOverride(void) {
+    if (!atomic_load(&sg_overrides)) {
+        NSArray<NSString *> *keys = CFBridgingRelease(CFPreferencesCopyKeyList(kCFPreferencesCurrentApplication, kCFPreferencesCurrentUser, kCFPreferencesAnyHost));
+        int found = keys ? 1 : 2, unknown = 0;
+        for (NSString *key in keys) if ([key hasPrefix:SGFlagOverridePrefix]) found = 2;
+        atomic_compare_exchange_strong(&sg_overrides, &unknown, found);   // one set meanwhile has the last word
+    }
+    return atomic_load(&sg_overrides) == 2;
+}
+
 id SGFlagOverride(NSString *key) {
+    if (!anyOverride()) return nil;
     return [NSUserDefaults.standardUserDefaults objectForKey:[SGFlagOverridePrefix stringByAppendingString:key]];
 }
 
 void SGSetFlagOverride(NSString *key, id value) {
+    atomic_store(&sg_overrides, 2);
     key = [SGFlagOverridePrefix stringByAppendingString:key];
     if (value) [NSUserDefaults.standardUserDefaults setObject:value forKey:key];
     else [NSUserDefaults.standardUserDefaults removeObjectForKey:key];

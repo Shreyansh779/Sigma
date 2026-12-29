@@ -107,10 +107,11 @@ void SGLyricsGetJSON(NSURL *url, NSDictionary<NSString *, NSString *> *headers, 
     });
 }
 
-void SGLyricsGetText(NSURL *url, void (^done)(NSString *text)) {
+void SGLyricsGetText(NSURL *url, id (^parse)(NSString *text), void (^done)(id result)) {
     sendOffMain(requestFor(url, nil), ^(NSData *body, NSHTTPURLResponse *reply) {
         NSString *text = reply.statusCode < 400 && body.length ? [[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding] : nil;
-        dispatch_async(dispatch_get_main_queue(), ^{ done(text); });
+        id result = text ? parse(text) : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{ done(result); });
     });
 }
 

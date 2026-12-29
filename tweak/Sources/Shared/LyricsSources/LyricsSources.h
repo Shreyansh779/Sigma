@@ -133,7 +133,8 @@ void SGLyricsGetJSON(NSURL *url, NSDictionary<NSString *, NSString *> *headers, 
 // The same with the reply's status and headers, and the body read whatever the status: an error's
 // body says why. response is nil when the request never got an answer.
 void SGLyricsGetJSONReply(NSURL *url, NSDictionary<NSString *, NSString *> *headers, void (^done)(id root, NSHTTPURLResponse *response));
-void SGLyricsGetText(NSURL *url, void (^done)(NSString *text));
+// A document rather than JSON: parse turns its text into the result where the reply arrives, off the main thread.
+void SGLyricsGetText(NSURL *url, id (^parse)(NSString *text), void (^done)(id result));
 // For the one source that is asked a question rather than sent to an address. body is anything
 // NSJSONSerialization writes; nothing is sent at all when it is not.
 void SGLyricsPostJSON(NSURL *url, NSDictionary<NSString *, NSString *> *headers, id body, void (^done)(id root));
