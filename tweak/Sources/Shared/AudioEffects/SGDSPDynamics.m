@@ -45,29 +45,31 @@ void SGDSPCompanderSet(SGDSPCompander *compander, double timeConstant, const dou
 
 // Each channel into seven bands: a Linkwitz-Riley low pass off what is left at each crossover, the rest
 // passing on. A band then goes through the allpasses of the crossovers above it, so the sum is flat.
-static void split(SGDSPCompander *compander, int channel, const float *input, uint32_t frames) {
-    float *rest = compander->bands[kBands - 1][channel];
-    memcpy(rest, input, frames * sizeof(float));
+static void split(SGDSPCompander *compander, const float *left, const float *right, uint32_t frames) {
+    float (*rest)[kSGDSPEffectMaxFrames] = compander->bands[kBands - 1];
+    memcpy(rest[0], left, frames * sizeof(float));
+    memcpy(rest[1], right, frames * sizeof(float));
     int pass = 0;
     for (int k = 0; k < kCrossovers; k++) {
-        float *band = compander->bands[k][channel];
-        memcpy(band, rest, frames * sizeof(float));
-        for (int twice = 0; twice < 2; twice++) {
-            SGBiquadRun(&compander->lows[k], &compander->lowStates[channel][k][twice], 1, band, frames);
-            SGBiquadRun(&compander->highs[k], &compander->highStates[channel][k][twice], 1, rest, frames);
-        }
+        float (*band)[kSGDSPEffectMaxFrames] = compander->bands[k];
+        memcpy(band[0], rest[0], frames * sizeof(float));
+        memcpy(band[1], rest[1], frames * sizeof(float));
+        // A Linkwitz-Riley filter is the same section twice.
+        const SGBiquad lows[2] = {compander->lows[k], compander->lows[k]}, highs[2] = {compander->highs[k], compander->highs[k]};
+        SGBiquadRun(lows, compander->lowStates[0][k], compander->lowStates[1][k], 2, band[0], band[1], frames);
+        SGBiquadRun(highs, compander->highStates[0][k], compander->highStates[1][k], 2, rest[0], rest[1], frames);
     }
     for (int k = 0; k < kCrossovers - 1; k++) {
-        for (int above = k + 1; above < kCrossovers; above++) {
-            SGBiquadRun(&compander->passes[above], &compander->passStates[channel][pass++], 1, compander->bands[k][channel], frames);
-        }
+        int above = kCrossovers - 1 - k;
+        SGBiquadRun(&compander->passes[k + 1], &compander->passStates[0][pass], &compander->passStates[1][pass], above,
+                    compander->bands[k][0], compander->bands[k][1], frames);
+        pass += above;
     }
 }
 
 void SGDSPCompanderRun(void *state, float *left, float *right, uint32_t frames) {
     SGDSPCompander *compander = state;
-    split(compander, 0, left, frames);
-    split(compander, 1, right, frames);
+    split(compander, left, right, frames);
     memset(left, 0, frames * sizeof(float));
     memset(right, 0, frames * sizeof(float));
     for (int b = 0; b < kBands; b++) {
@@ -101,7 +103,7 @@ void SGDSPCompanderRun(void *state, float *left, float *right, uint32_t frames) 
 
 #pragma mark - the tube
 
-enum { kTaps = 64, kHistory = kTaps - 1, kPhaseHistory = kTaps / 2 - 1 };
+enum { kTaps = 64, kPhaseHistory = kTaps / 2 };
 static const float kBias = 0.25f;
 
 // The filter of both the doubling and the halving: a low pass at a quarter of the doubled rate, minimum
@@ -143,8 +145,7 @@ struct SGDSPTube {
     float drive, normalize, offset;
     double dcCoefficient, dcIn[2], dcOut[2];
     float input[2][kPhaseHistory + kSGDSPEffectMaxFrames];
-    float doubled[2][kHistory + 2 * kSGDSPEffectMaxFrames];
-    float scratch[2 * kSGDSPEffectMaxFrames];
+    float doubled[2][2][kPhaseHistory + kSGDSPEffectMaxFrames];   // a channel's even samples, then its odd ones
 };
 
 SGDSPTube *SGDSPTubeCreate(double rate, double driveDB) {
@@ -166,38 +167,62 @@ void SGDSPTubeSet(SGDSPTube *tube, double driveDB) {
     tube->offset = tanhf(kBias);
 }
 
+// The filters' sums, four frames at a time. A block's last group runs past its frames into the rest of the
+// buffers, and what it finds there is not used.
+typedef float SGWide __attribute__((vector_size(16)));
+enum { kLanes = sizeof(SGWide) / sizeof(float) };
+_Static_assert(kSGDSPEffectMaxFrames % kLanes == 0, "the last group stays inside the buffers");
+
+static inline SGWide wideAt(const float *x) {
+    SGWide wide;
+    memcpy(&wide, x, sizeof wide);
+    return wide;
+}
+
 static void shape(SGDSPTube *tube, int channel, float *lane, uint32_t frames) {
-    float *input = tube->input[channel], *doubled = tube->doubled[channel], *curve = tube->scratch;
-    memcpy(input + kPhaseHistory, lane, frames * sizeof(float));
+    float *input = tube->input[channel] + kPhaseHistory;
+    float *even = tube->doubled[channel][0] + kPhaseHistory, *odd = tube->doubled[channel][1] + kPhaseHistory;
+    memcpy(input, lane, frames * sizeof(float));
     // Doubled: each output phase is every other tap over the input, times two for the zeros stuffed between.
-    for (uint32_t n = 0; n < frames; n++) {
-        const float *x = input + kPhaseHistory + n;
-        float even = 0, odd = 0;
+    float gain = 2 * tube->drive;
+    for (uint32_t n = 0; n < frames; n += kLanes) {
+        SGWide evens = {0}, odds = {0};
         for (int k = 0; k < kTaps / 2; k++) {
-            even += sg_halfband[2 * k] * x[-k];
-            odd += sg_halfband[2 * k + 1] * x[-k];
+            SGWide x = wideAt(input + n - k);
+            evens += sg_halfband[2 * k] * x;
+            odds += sg_halfband[2 * k + 1] * x;
         }
-        curve[2 * n] = 2 * even * tube->drive + kBias;
-        curve[2 * n + 1] = 2 * odd * tube->drive + kBias;
+        evens = evens * gain + kBias;
+        odds = odds * gain + kBias;
+        memcpy(even + n, &evens, sizeof evens);
+        memcpy(odd + n, &odds, sizeof odds);
     }
-    int count = (int)(2 * frames);
-    vvtanhf(curve, curve, &count);
-    float *shaped = doubled + kHistory;
-    for (int i = 0; i < count; i++) shaped[i] = (curve[i] - tube->offset) * tube->normalize;
+    int count = (int)frames;
+    vvtanhf(even, even, &count);
+    vvtanhf(odd, odd, &count);
+    for (int i = 0; i < count; i++) {
+        even[i] = (even[i] - tube->offset) * tube->normalize;
+        odd[i] = (odd[i] - tube->offset) * tube->normalize;
+    }
     // Halved: the same filter, every other output.
     double in = tube->dcIn[channel], out = tube->dcOut[channel];
-    for (uint32_t n = 0; n < frames; n++) {
-        const float *u = shaped + 2 * n;
-        float sum = 0;
-        for (int k = 0; k < kTaps; k++) sum += sg_halfband[k] * u[-k];
-        out = sum - in + tube->dcCoefficient * out;
-        in = sum;
-        lane[n] = (float)out;
+    for (uint32_t n = 0; n < frames; n += kLanes) {
+        SGWide sum = {0};
+        for (int k = 0; k < kTaps / 2; k++) {
+            sum += sg_halfband[2 * k] * wideAt(even + n - k);
+            sum += sg_halfband[2 * k + 1] * wideAt(odd + n - k - 1);
+        }
+        for (uint32_t i = 0; i < kLanes && n + i < frames; i++) {
+            out = sum[i] - in + tube->dcCoefficient * out;
+            in = sum[i];
+            lane[n + i] = (float)out;
+        }
     }
     tube->dcIn[channel] = in;
     tube->dcOut[channel] = out;
-    memmove(input, input + frames, kPhaseHistory * sizeof(float));
-    memmove(doubled, doubled + count, kHistory * sizeof(float));
+    memmove(input - kPhaseHistory, input - kPhaseHistory + frames, kPhaseHistory * sizeof(float));
+    memmove(even - kPhaseHistory, even - kPhaseHistory + frames, kPhaseHistory * sizeof(float));
+    memmove(odd - kPhaseHistory, odd - kPhaseHistory + frames, kPhaseHistory * sizeof(float));
 }
 
 void SGDSPTubeRun(void *state, float *left, float *right, uint32_t frames) {

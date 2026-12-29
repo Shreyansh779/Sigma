@@ -285,6 +285,19 @@ static BOOL record(double seconds, NSString **error) {
 
 #pragma mark - the writer
 
+// Where a writer sleeps over a full ring.
+static dispatch_semaphore_t writerWake(void) {
+    static dispatch_semaphore_t wake;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ wake = dispatch_semaphore_create(0); });
+    return wake;
+}
+
+static void stopWriter(void) {
+    atomic_fetch_add(&sg_generation, 1);
+    dispatch_semaphore_signal(writerWake());
+}
+
 // Fills the ring from where the render thread reads until the generation changes or the file ends.
 static void fill(NSString *path, double rate, uint64_t from, uint64_t generation) {
     Reader reader = {0};
@@ -306,9 +319,12 @@ static void fill(NSString *path, double rate, uint64_t from, uint64_t generation
             atomic_store(&sg_ringEnd, end);
             seek = YES;
         }
-        // Full: room for a chunk comes once the reader is a chunk on, about 0.19 s at 44.1 kHz; polling at 50 Hz
-        // kept a thread waking for the whole song.
-        if (end + kChunk > reading + kRing - kChunk) { usleep((useconds_t)MIN(250000.0, kChunk / MAX(rate, 8000.0) * 1e6)); continue; }
+        // Full: it sleeps while a twelfth of the ring plays, about a second at 44.1 kHz. AutoMix reads up to five
+        // times as fast, which still leaves half the ring.
+        if (end + kChunk > reading + kRing - kChunk) {
+            dispatch_semaphore_wait(writerWake(), dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kRing / 12 / MAX(rate, 8000.0) * NSEC_PER_SEC)));
+            continue;
+        }
         UInt32 got = readAt(&reader, end, kChunk, l, r, seek);
         if (!got) break;
         seek = NO;
@@ -331,7 +347,7 @@ static void fill(NSString *path, double rate, uint64_t from, uint64_t generation
 #pragma mark - anchor, check, stop
 
 static void stopPlaying(void) {
-    atomic_fetch_add(&sg_generation, 1);
+    stopWriter();
     quiesce();
     // A writer of the last anchor still inside its loop would write into the ring the next one resets.
     while (atomic_load(&sg_writers)) usleep(1000);
@@ -433,7 +449,7 @@ NSDictionary *SGLosslessCheck(NSString **error) {
 }
 
 void SGLosslessStop(BOOL release) {
-    atomic_fetch_add(&sg_generation, 1);
+    stopWriter();
     atomic_store(&sg_live, false);
     atomic_store(&sg_anchorEpoch, 0);
     if (release) dispatch_async(queue(), ^{ drop(); });

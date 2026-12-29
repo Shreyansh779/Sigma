@@ -200,7 +200,8 @@ static void retime(void) {
 static dispatch_source_t sg_timer;
 
 static void arm(double seconds) {
-    dispatch_source_set_timer(sg_timer, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)), DISPATCH_TIME_FOREVER, 10 * NSEC_PER_MSEC);
+    dispatch_source_set_timer(sg_timer, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)), DISPATCH_TIME_FOREVER,
+                              (seconds < 1 ? 10 : 100) * NSEC_PER_MSEC);
 }
 
 static void tick(void) {
@@ -220,9 +221,10 @@ static void tick(void) {
         SGPipelineSourceEnsureInstalled();
     }
     SGMixReport report = reportOf(SGPlayerState());
-    arm(SGMixDriverTick(&report, CFAbsoluteTimeGetCurrent()));
+    double next = SGMixDriverTick(&report, CFAbsoluteTimeGetCurrent());
     static BOOL waited;
     BOOL waits = SGPlayerState().position <= 0;
+    arm(waits ? MIN(next, 0.25) : next);
     if (waited && !waits) retime();
     waited = waits;
     setMixing(SGMixDriverMixing());
@@ -238,6 +240,7 @@ static void tick(void) {
     if (atomic_load(&sg_runs)) {
         SGMixReport report = reportOf(state);
         SGMixDriverReport(&report, CFAbsoluteTimeGetCurrent());
+        if (sg_timer) arm(0.05);
     }
     if (sg_timer || !SGHidden(SGKeyAutoMix)) return;
     // Strict, as the main run loop's timers are throttled while the screen is off. Every tick arms the next.

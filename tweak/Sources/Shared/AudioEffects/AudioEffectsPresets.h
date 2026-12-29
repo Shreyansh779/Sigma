@@ -38,6 +38,7 @@ NSString *SGDSPGraphicEqLine(NSString *text);
 @property (nonatomic, copy) NSString *name;
 @property (nonatomic, copy) NSString *source;
 @property (nonatomic, copy) NSString *path;
+@property (nonatomic, copy) NSString *folded;   // the name and the source without case and accents, for the search
 @end
 
 // INDEX.md's "- [Name](./path) by source" lines; anything else is skipped. Any thread.

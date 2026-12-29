@@ -30,10 +30,6 @@ static const uint64_t kReturn = kSGSingEngineHop;
 static const uint64_t kBudget = kSGSingRate * 8;
 // The loudness the Sing page draws: per tenth of a second of the song, kept for the last kLevelSlots of them.
 enum { kLevelBlock = kSGSingRate / 10, kLevelSlots = 128 };
-// How often the worker looks for a new window; and after this many looks at a `written` that has not moved (0.5 s,
-// longer than any IO buffer: Spotify paused, or its decoder stalled) it sleeps until a render moves it.
-static const useconds_t kPoll = 10000;
-static const unsigned kStillPolls = 500000 / kPoll;
 // Spatial voice: at 90 degrees the pan goes this far of the way to one ear, the far ear hears the voice this
 // many frames late (0.65 ms, sound's way around a head) and through a one-pole low-pass of this coefficient
 // (about 3 kHz); the angle glides to where it is set over this long.
@@ -93,8 +89,8 @@ struct SGSingEngine {
     // The worker's.
     pthread_t worker;
     atomic_bool alive;
-    dispatch_semaphore_t wake;    // slept on while off, held or without a model; the setters and Destroy signal it
-    atomic_bool sleeping;         // asleep on `wake` until `written` moves: the one render that moves it signals
+    dispatch_semaphore_t wake;    // slept on while off, held or without a model or a window; the setters and Destroy signal it
+    _Atomic uint64_t wanted;      // the `written` it sleeps for, UINT64_MAX while it does not: the render that gets there signals
     os_unfair_lock lock;          // the separator, the error and `asked`
     void *separator;              // retained
     NSString *error;
@@ -123,6 +119,10 @@ static void storeFloat(atomic_uint *slot, float value) {
 
 #pragma mark - the render thread
 
+static void wakeWorker(SGSingEngine *engine) {
+    if (atomic_exchange(&engine->wanted, UINT64_MAX) != UINT64_MAX) dispatch_semaphore_signal(engine->wake);
+}
+
 // Starts the rings over where the mixer is now.
 static void startOver(SGSingEngine *engine) {
     // The room's tail is the old place's: it does not ring on over the new one.
@@ -133,6 +133,7 @@ static void startOver(SGSingEngine *engine) {
     atomic_store(&engine->played, written);
     atomic_store(&engine->base, written);
     atomic_fetch_add(&engine->generation, 1);
+    wakeWorker(engine);
     engine->amount = 0;
     engine->established = false;
     atomic_store(&engine->mixing, false);
@@ -240,10 +241,10 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
             return status;
         }
         written += need + ahead;
-        // Sequentially consistent, with the worker's store of `sleeping` and its re-read of `written`: one of the two
-        // threads sees the other's write, so a worker going to sleep as this moves `written` is never left asleep.
+        // Sequentially consistent, with the worker's store of `wanted` and its re-read of `written`: one of the two
+        // threads sees the other's write, so a worker going to sleep as this fills its window is never left asleep.
         atomic_store(&engine->written, written);
-        if (need + ahead && atomic_load(&engine->sleeping) && atomic_exchange(&engine->sleeping, false)) dispatch_semaphore_signal(engine->wake);
+        if (written >= atomic_load(&engine->wanted)) wakeWorker(engine);
     }
 
     uint64_t ready = atomic_load_explicit(&engine->ready, memory_order_acquire);
@@ -416,8 +417,8 @@ static void measureLevels(SGSingEngine *engine, uint64_t start, uint64_t ready) 
 static void *work(void *argument) {
     SGSingEngine *engine = argument;
     pthread_setname_np("spotifyglass.sing");
-    unsigned generation = UINT_MAX, still = 0;
-    uint64_t start = 0, previousEnd = 0, lastWritten = 0;
+    unsigned generation = UINT_MAX;
+    uint64_t start = 0, previousEnd = 0;
     while (atomic_load(&engine->alive)) {
         unsigned now = atomic_load(&engine->generation);
         if (now != generation) {
@@ -434,17 +435,12 @@ static void *work(void *argument) {
             continue;
         }
         if (written < start + kSGSingWindowFrames) {
-            if (written != lastWritten) {
-                lastWritten = written;
-                still = 0;
-            } else if (++still >= kStillPolls) {
-                // Woken with `written` as it was (a setter, a stray signal), it comes straight back here and sleeps on.
-                atomic_store(&engine->sleeping, true);
-                if (atomic_load(&engine->written) == written) dispatch_semaphore_wait(engine->wake, DISPATCH_TIME_FOREVER);
-                atomic_store(&engine->sleeping, false);
-                continue;
+            // Woken before the window is in (a setter, a stray signal), it comes straight back here and sleeps on.
+            atomic_store(&engine->wanted, start + kSGSingWindowFrames);
+            if (atomic_load(&engine->written) < start + kSGSingWindowFrames && atomic_load(&engine->generation) == generation) {
+                dispatch_semaphore_wait(engine->wake, DISPATCH_TIME_FOREVER);
             }
-            usleep(kPoll);
+            atomic_store(&engine->wanted, UINT64_MAX);
             continue;
         }
         // Fallen behind what plays: the next window starts where the sound is, with nothing to crossfade with.
@@ -529,6 +525,7 @@ SGSingEngine *SGSingEngineCreate(void) {
     }
     updateTarget(engine, 1);
     atomic_store(&engine->leadCap, UINT_MAX);
+    atomic_store(&engine->wanted, UINT64_MAX);
     atomic_store(&engine->alive, true);
     if (!engine->left || !engine->right || !engine->vocalsLeft || !engine->vocalsRight || !engine->window[0] || !engine->window[1]
         || !engine->vocals[0] || !engine->vocals[1] || pthread_create(&engine->worker, NULL, work, engine) != 0) {

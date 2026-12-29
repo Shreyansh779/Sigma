@@ -82,6 +82,7 @@ static NSString *signedNumber(double value, int decimals) {
     NSInteger _touched;   // the band under the finger that went down, -1 for none
     NSInteger _dragging;  // the band being dragged, -1 for none
     CGFloat _offset;      // from the finger to the handle's center, kept through the drag
+    CGFloat _bar;         // barHeight() as of the last drawing: it makes a font, and every point of the curve asks
     UISelectionFeedbackGenerator *_detent;
 }
 
@@ -240,7 +241,7 @@ static NSString *signedNumber(double value, int decimals) {
 // Where the grid's top and bottom lines run: the limits.
 - (CGRect)plotRect {
     CGSize size = self.bounds.size;
-    CGFloat top = barHeight() + kInset, bottom = size.height - kLabelsHeight - kInset;
+    CGFloat top = _bar + kInset, bottom = size.height - kLabelsHeight - kInset;
     return CGRectMake(kSide, top, MAX(size.width - kSide - kGutter - kSide, 1), MAX(bottom - top, 1));
 }
 
@@ -268,6 +269,7 @@ static NSString *signedNumber(double value, int decimals) {
 
 - (void)layoutSubviews {
     [super layoutSubviews];
+    _bar = barHeight();
     CGRect plot = [self plotRect];
     CGFloat width = self.bounds.size.width;
 
@@ -340,6 +342,7 @@ static NSString *signedNumber(double value, int decimals) {
 
 - (void)redrawAnimated:(BOOL)animated {
     if (CGRectIsEmpty(self.bounds)) return;
+    _bar = barHeight();
     double frequencies[kPoints], values[kPoints];
     if (_equalizer) SGDSPEqualizerResponse(_gains, kPoints, frequencies, values);
     else SGDSPCompanderResponse(_gains, kPoints, frequencies, values);

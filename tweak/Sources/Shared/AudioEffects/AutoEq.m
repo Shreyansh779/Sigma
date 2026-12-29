@@ -17,6 +17,10 @@ static const NSTimeInterval kIndexLife = 30 * 24 * 3600;
 @implementation SGAutoEqHeadphone
 @end
 
+static NSString *folded(NSString *text) {
+    return [text stringByFoldingWithOptions:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch locale:nil];
+}
+
 NSArray<SGAutoEqHeadphone *> *SGAutoEqParseIndex(NSString *markdown) {
     NSMutableArray<SGAutoEqHeadphone *> *headphones = [NSMutableArray array];
     [markdown enumerateLinesUsingBlock:^(NSString *line, BOOL *stop) {
@@ -29,6 +33,7 @@ NSArray<SGAutoEqHeadphone *> *SGAutoEqParseIndex(NSString *markdown) {
         headphone.name = [line substringWithRange:NSMakeRange(3, link.location - 3)];
         headphone.path = [line substringWithRange:NSMakeRange(NSMaxRange(link), by.location - NSMaxRange(link))];
         headphone.source = [line substringFromIndex:NSMaxRange(by)];
+        headphone.folded = folded([NSString stringWithFormat:@"%@ %@", headphone.name, headphone.source]);
         if (headphone.name.length && headphone.path.length) [headphones addObject:headphone];
     }];
     return headphones;
@@ -48,15 +53,13 @@ NSString *SGAutoEqNameOf(NSString *path) {
 }
 
 NSArray<SGAutoEqHeadphone *> *SGAutoEqSearch(NSArray<SGAutoEqHeadphone *> *all, NSString *query) {
-    NSStringCompareOptions loose = NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch;
-    NSArray<NSString *> *words = [query componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    NSArray<NSString *> *words = [folded(query ?: @"") componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
     words = [words filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"length > 0"]];
     if (!words.count) return all;
     NSMutableArray<SGAutoEqHeadphone *> *found = [NSMutableArray array];
     for (SGAutoEqHeadphone *headphone in all) {
-        NSString *text = [NSString stringWithFormat:@"%@ %@", headphone.name, headphone.source];
         BOOL match = YES;
-        for (NSString *word in words) match = match && [text rangeOfString:word options:loose].location != NSNotFound;
+        for (NSString *word in words) match = match && [headphone.folded rangeOfString:word options:NSLiteralSearch].location != NSNotFound;
         if (match) [found addObject:headphone];
     }
     return found;

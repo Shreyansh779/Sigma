@@ -7,13 +7,60 @@
 
 #pragma mark - biquads
 
-void SGBiquadRun(const SGBiquad *sections, SGBiquadState *states, int count, float *lane, uint32_t frames) {
-    for (int s = 0; s < count; s++) {
-        SGBiquad q = sections[s];
-        SGBiquadState state = states[s];
-        for (uint32_t i = 0; i < frames; i++) lane[i] = (float)SGBiquadTick(&q, &state, lane[i]);
-        states[s] = state;
+// Left and right side by side. Every sample of a section waits for the one before it, and both channels
+// through up to four sections fit in the wait of one.
+typedef double SGStereo __attribute__((vector_size(16)));
+typedef float SGStereoSample __attribute__((vector_size(8)));
+typedef struct {
+    SGStereo s1, s2;
+} SGStereoState;
+
+static inline SGStereoState joined(const SGBiquadState *left, const SGBiquadState *right) {
+    return (SGStereoState){{left->s1, right->s1}, {left->s2, right->s2}};
+}
+
+static inline void part(SGStereoState state, SGBiquadState *left, SGBiquadState *right) {
+    *left = (SGBiquadState){state.s1[0], state.s2[0]};
+    *right = (SGBiquadState){state.s1[1], state.s2[1]};
+}
+
+// SGBiquadTick on both channels. Always inlined, here and below: a call would put the states in memory.
+static inline __attribute__((always_inline)) SGStereoSample tickBoth(const SGBiquad *q, SGStereoState *s, SGStereoSample in) {
+    SGStereo x = __builtin_convertvector(in, SGStereo), y = q->b0 * x + s->s1;
+    s->s1 = q->b1 * x - q->a1 * y + s->s2;
+    s->s2 = q->b2 * x - q->a2 * y;
+    return __builtin_convertvector(y, SGStereoSample);
+}
+
+// One to four sections, `count` a constant at every call.
+static inline __attribute__((always_inline)) void runGroup(const SGBiquad *q, SGBiquadState *leftStates, SGBiquadState *rightStates,
+                                                           int count, float *left, float *right, uint32_t frames) {
+    SGStereoState a = joined(leftStates, rightStates), b = a, c = a, d = a;
+    if (count > 1) b = joined(leftStates + 1, rightStates + 1);
+    if (count > 2) c = joined(leftStates + 2, rightStates + 2);
+    if (count > 3) d = joined(leftStates + 3, rightStates + 3);
+    for (uint32_t i = 0; i < frames; i++) {
+        SGStereoSample x = tickBoth(q, &a, (SGStereoSample){left[i], right[i]});
+        if (count > 1) x = tickBoth(q + 1, &b, x);
+        if (count > 2) x = tickBoth(q + 2, &c, x);
+        if (count > 3) x = tickBoth(q + 3, &d, x);
+        left[i] = x[0];
+        right[i] = x[1];
     }
+    part(a, leftStates, rightStates);
+    if (count > 1) part(b, leftStates + 1, rightStates + 1);
+    if (count > 2) part(c, leftStates + 2, rightStates + 2);
+    if (count > 3) part(d, leftStates + 3, rightStates + 3);
+}
+
+void SGBiquadRun(const SGBiquad *sections, SGBiquadState *leftStates, SGBiquadState *rightStates, int count,
+                 float *left, float *right, uint32_t frames) {
+    for (; count >= 4; count -= 4, sections += 4, leftStates += 4, rightStates += 4) {
+        runGroup(sections, leftStates, rightStates, 4, left, right, frames);
+    }
+    if (count == 3) runGroup(sections, leftStates, rightStates, 3, left, right, frames);
+    if (count == 2) runGroup(sections, leftStates, rightStates, 2, left, right, frames);
+    if (count == 1) runGroup(sections, leftStates, rightStates, 1, left, right, frames);
 }
 
 static SGBiquad normalized(double b0, double b1, double b2, double a0, double a1, double a2) {

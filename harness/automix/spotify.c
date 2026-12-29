@@ -110,9 +110,12 @@ static SGMixReport said(void) {
                          .seconds = 8};
 }
 
+static double nextTick;
+
 static void report(void) {
     SGMixReport r = said();
     SGMixDriverReport(&r, now);
+    nextTick = fmin(nextTick, now + 0.05);   // AutoMix.x does
 }
 
 typedef struct { int song; double at, heard; } Naming;   // when it was named, and how much had been played by then
@@ -216,7 +219,7 @@ static void says(const char *line) { if (loud) printf("  %8.2f %s\n", now, line)
 
 // ---- running
 
-static double nextTick, worstClock;
+static double worstClock;
 static bool clockWatched = true;
 
 // The player's own reading of the clock (Shared/Sing/Sing.x), against what is heard.

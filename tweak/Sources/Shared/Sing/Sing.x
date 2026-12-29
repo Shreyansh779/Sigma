@@ -317,8 +317,9 @@ static const NSTimeInterval kPrepareAfter = 15;
 
 static void prepareAhead(void) {
     NSString *compiled = neuralCompiled();
-    if (!SGEnabled(SGKeySingPrepareAhead) || SGSingOn() || !sg_active || !neuralWanted() || SGSingModelCurrentState() != SGSingModelReady
-        || [[NSUserDefaults.standardUserDefaults stringForKey:kNeuralReadyOn] isEqualToString:compiled]) return;
+    // neuralWanted last: the first time, it has Core ML look for the iPhone's Neural Engine.
+    if (!SGEnabled(SGKeySingPrepareAhead) || SGSingOn() || !sg_active || SGSingModelCurrentState() != SGSingModelReady
+        || [[NSUserDefaults.standardUserDefaults stringForKey:kNeuralReadyOn] isEqualToString:compiled] || !neuralWanted()) return;
     if (NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateSerious) {
         static BOOL told;
         if (!told) SGLog(@"sing: the Neural Engine copy waits to be prepared until the iPhone is cooler (thermal state %s)", SGSingThermalName());
@@ -1088,6 +1089,7 @@ static void tick(void) {
 static void watch(void) {
     if (sg_watch) return;
     sg_watch = [NSTimer scheduledTimerWithTimeInterval:kWatchEvery repeats:YES block:^(NSTimer *timer) { tick(); }];
+    sg_watch.tolerance = 0.1;
     tick();
 }
 

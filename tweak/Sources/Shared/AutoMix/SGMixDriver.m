@@ -21,6 +21,7 @@ static const double kSettle = 1.5;       // after a seek, until Spotify's clock 
 static const double kFromEnd = 150;      // before a song's end nothing is looked at
 static const double kGapNear = 0.6;      // seconds from where Spotify says a song starts to its first sound, at most
 static const double kJump = 1.5;         // Spotify's clock so far from where it should be has jumped
+static const double kIdleTick = 1;       // with nothing to plan yet: whatever Spotify reports has a tick of its own (AutoMix.x)
 
 enum { kIdle, kEnding, kTurning, kOpening, kBuilding, kArmed };
 
@@ -42,6 +43,7 @@ static struct {
     double lag;              // seconds it was behind that when last logged
     uint64_t missed;         // the engine's
     const char *refused;     // why the song is not mixed into the next, as last logged
+    double wait;             // seconds until there may be something to plan
     // The mix on its way.
     uint64_t from, to;
     double fromStart, exit, entry, turn, readTo, seconds;
@@ -276,8 +278,11 @@ static void refuse(const char *why, SGMixStatus s) {
 
 static void plan(const SGMixReport *r, SGMixStatus s, double now) {
     double heard = (double)s.heard, end = d.start + d.length, last = end - kShyOfEnd * SGMixRate;
-    if (s.mixing || !(last - heard < kFromEnd * SGMixRate)) return;
+    if (s.mixing) return;
+    d.wait = kIdleTick;
+    if (!(last - heard < kFromEnd * SGMixRate)) return;
     if (r->sound || r->songs) { refuse(r->sound ? r->sound : r->songs, s); return; }
+    d.wait = 0;
     SGMixAbout ending = hooks.about(r->song), starting = hooks.about(r->next);
     if (now - atomic_load(&droppedAt) < kSettle || r->position < kSettle) return;
     if (!s.pace) { probe(s, last); return; }
@@ -293,7 +298,8 @@ static void plan(const SGMixReport *r, SGMixStatus s, double now) {
     // The rest of the song is read from where it is all there two seconds before the turn, or as Spotify's clock, which
     // may be far ahead, comes to its end.
     double there = heard + fmax(0, last - (double)s.read) / pace;
-    if (there < turn - 2 * SGMixRate && r->position < r->duration - kShyOfEnd - 1.5) return;
+    d.wait = fmin(kIdleTick, fmin(inSeconds(turn - there) - 2, r->duration - kShyOfEnd - 1.5 - r->position));
+    if (d.wait > 0) return;
     // Come upon late, by a seek near the end: a later, shorter mix.
     turn = fmax(turn, there + 0.3 * SGMixRate);
     exit = fmax(exit, turn + lead);
@@ -404,7 +410,7 @@ double SGMixDriverTick(const SGMixReport *r, double now) {
             SGMixDriverDrop(now);
             forget();
         }
-        return 0.25;
+        return d.stage == kIdle ? kIdleTick : 0.25;
     }
     SGMixDriverReport(r, now);
     s = SGMixRead();
@@ -414,6 +420,7 @@ double SGMixDriverTick(const SGMixReport *r, double now) {
     }
     if (d.awaited) firstSound(s, now);
     if (d.stage != kIdle && r->sound && !s.mixing) SGMixDriverStandDown(r->sound);
+    d.wait = 0;
     switch (d.stage) {
         case kIdle:
             SGMixReadAhead(0, 0);
@@ -441,5 +448,5 @@ double SGMixDriverTick(const SGMixReport *r, double now) {
             if (!s.armed && !s.mixing) rest();
             break;
     }
-    return d.stage == kIdle || d.stage == kArmed ? 0.25 : 0.05;
+    return d.stage == kIdle ? fmax(0.25, d.wait) : d.stage == kArmed ? 0.25 : 0.05;
 }
