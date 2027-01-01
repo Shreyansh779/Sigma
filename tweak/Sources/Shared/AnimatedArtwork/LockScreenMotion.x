@@ -202,7 +202,7 @@ static void withCover(NSString *title, void (^then)(UIImage *cover)) {
     dispatch_async(dispatch_get_main_queue(), ^{
         NSDictionary *info = MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo;
         MPMediaItemArtwork *artwork = info[MPMediaItemPropertyArtwork];
-        UIImage *cover = [info[MPMediaItemPropertyTitle] isEqual:title] && [artwork isKindOfClass:MPMediaItemArtwork.class]
+        UIImage *cover = SGNowPlayingIsTitled(info, title) && [artwork isKindOfClass:MPMediaItemArtwork.class]
             ? [artwork imageWithSize:artwork.bounds.size] : nil;
         dispatch_async(sg_queue, ^{ then(cover); });
     });

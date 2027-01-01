@@ -12,6 +12,7 @@
 #import <objc/runtime.h>
 #import <MediaPlayer/MediaPlayer.h>
 #import "Core/SGCore.h"
+#import "Shared/Player/NowPlayingExtras.h"
 #import "Shared/Player/PlayerState.h"
 #import "Shared/Player/SleepTimer.h"
 #import "Headers/SPTPlayer.h"
@@ -230,7 +231,7 @@ static NSString *accentOf(double red, double green, double blue) {
 static void readArtwork(SPTPlayerState *state, NSString *trackID) {
     if (!trackID) return;
     NSDictionary *info = MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo;
-    if (![info[MPMediaItemPropertyTitle] isEqual:state.track.trackTitle]) return;
+    if (!SGNowPlayingIsTitled(info, state.track.trackTitle)) return;
     MPMediaItemArtwork *artwork = info[MPMediaItemPropertyArtwork];
     if ([trackID isEqualToString:sg_artTrack] && artwork == sg_artObject) return;
     sg_artObject = artwork;

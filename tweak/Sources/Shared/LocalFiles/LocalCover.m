@@ -8,6 +8,7 @@
 #import <MediaPlayer/MediaPlayer.h>
 #import "Core/SGCore.h"
 #import "Headers/SPTPlayer.h"
+#import "Shared/Player/NowPlayingExtras.h"
 #import "Shared/Player/PlayerState.h"
 #import "LocalFiles.h"
 
@@ -59,7 +60,7 @@ static UIImage *fromNowPlaying(SPTPlayerTrack *track) {
     NSDictionary *info = MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo;
     MPMediaItemArtwork *artwork = info[MPMediaItemPropertyArtwork];
     if (![artwork isKindOfClass:MPMediaItemArtwork.class]) return nil;
-    if (!agrees(track.trackTitle, info[MPMediaItemPropertyTitle]) || !agrees(track.artistName, info[MPMediaItemPropertyArtist])) return nil;
+    if (!SGNowPlayingIsTitled(info, track.trackTitle) || !agrees(track.artistName, info[MPMediaItemPropertyArtist])) return nil;
     return [artwork imageWithSize:CGSizeMake(kSide, kSide)];
 }
 

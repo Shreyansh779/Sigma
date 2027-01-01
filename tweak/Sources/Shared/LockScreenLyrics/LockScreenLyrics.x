@@ -8,6 +8,7 @@
 #import "Core/SGCore.h"
 #import "LockScreenLyrics.h"
 #import "Shared/Lyrics/Lyrics.h"
+#import "Shared/Player/NowPlayingExtras.h"
 #import "Headers/SPTPlayer.h"
 
 // How soon to look again while the line cannot be worked out yet, and once kQuickLooks in a row came to nothing, as for
@@ -90,7 +91,7 @@ static NSString *lineFor(NSDictionary *info, double elapsed, NSTimeInterval *wai
     *wait = ++sg_blind > kQuickLooks ? kSlowTick : kTick;
     SPTPlayerState *state = [(id<SPTPlayer>)SGKaraokePlayer() state];
     // The player's track can lag behind the now playing info; its lyrics would then be another song's.
-    if (![state.track.trackTitle isEqualToString:info[MPMediaItemPropertyTitle]]) return nil;
+    if (!SGNowPlayingIsTitled(info, state.track.trackTitle)) return nil;
     NSString *trackID = SGKaraokePlayingTrack();
     NSArray<SGKaraokeLine *> *lines = SGKaraokeLinesForTrack(trackID);
     if (!lines) {

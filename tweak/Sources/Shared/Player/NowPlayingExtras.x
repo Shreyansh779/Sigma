@@ -11,14 +11,23 @@ static double sg_elapsed, sg_rate;
 static CFAbsoluteTime sg_clockAt;
 static NSString *sg_lastMiss;   // the last incoming title logged as dropping an owner, so a stream is one line
 
-// Spotify republishes the info with the title sometimes padded with a trailing space, and some partial
-// updates carry no title at all; neither is a track change, so the extras ride on both. A real change brings
+// Spotify's title in the info is not always the player's own. It ends in a space when it starts with a digit or an
+// emoji ("52 Bars "), can have the version in brackets and not after a dash ("... (Orchestra)"), and can carry the
+// artists ("Ashke • Karan Aujla, Mxrci • Video Available"). So the letters and digits up to the first " • " are it.
+static NSString *bare(NSString *title) {
+    NSString *own = [title componentsSeparatedByString:@" • "].firstObject;
+    return [[own componentsSeparatedByCharactersInSet:NSCharacterSet.alphanumericCharacterSet.invertedSet] componentsJoinedByString:@""];
+}
+
+// Some partial updates carry no title at all; that is no track change, so the extras ride on. A real change brings
 // a different title and drops them (the follower has already cleared the old track's extras by then).
 static BOOL sg_sameTitle(id incoming, NSString *stored) {
     if (![incoming isKindOfClass:NSString.class]) return YES;   // a title-less update is the same track
-    NSCharacterSet *ws = NSCharacterSet.whitespaceAndNewlineCharacterSet;
-    return [[(NSString *)incoming stringByTrimmingCharactersInSet:ws]
-            isEqualToString:[stored stringByTrimmingCharactersInSet:ws] ?: @""];
+    return [bare(incoming) isEqualToString:bare(stored) ?: @""];
+}
+
+BOOL SGNowPlayingIsTitled(NSDictionary *info, NSString *title) {
+    return info[MPMediaItemPropertyTitle] && sg_sameTitle(info[MPMediaItemPropertyTitle], title);
 }
 
 // `stale` are an owner's old keys: the info the getter gives back can still carry them, and the hook puts
